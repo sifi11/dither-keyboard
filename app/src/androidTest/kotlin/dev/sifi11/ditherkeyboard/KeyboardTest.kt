@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -50,7 +51,7 @@ class KeyboardTest {
     @Test fun typesCorrectsAndTakesItBack() {
         type("teh")
         // The word list loads on first use; the strip marks the fix once it has.
-        assertNotNull("no suggestion", device.wait(Until.findObject(By.text("The")), WAIT))
+        assertNotNull("no suggestion", look(By.text("The")))
         shot("typing")
         tap("Space")
         expect("The ")
@@ -86,8 +87,26 @@ class KeyboardTest {
         tap("Ctrl")
         type("a")
         tap("Delete")
-        assertTrue(device.wait(Until.hasObject(By.text("Try it here")), WAIT))
+        assertTrue(look(By.text("Try it here")) != null)
         shot("terminal")
+    }
+
+    /** Diagnostic: do screen readers hear about changes in the keyboard's window? */
+    @Test fun keyboardChangesReachAccessibility() {
+        val events = java.util.Collections.synchronizedList(ArrayList<String>())
+        val ui = instrumentation.uiAutomation
+        look(By.desc("Q"))
+        val window = ui.windows.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.id
+        ui.setOnAccessibilityEventListener { events += "window=${it.windowId} type=${android.view.accessibility.AccessibilityEvent.eventTypeToString(it.eventType)} changes=${it.contentChangeTypes}" }
+        val q = look(By.desc("Q"))!!.visibleCenter
+        device.click(q.x, q.y)
+        Thread.sleep(2000)
+        val cached = device.findObject(By.desc("q")) != null
+        ui.clearCache()
+        val fresh = device.findObject(By.desc("q")) != null
+        ui.setOnAccessibilityEventListener(null)
+        val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")!!
+        File(dir, "accessibility.txt").writeText("keyboard window=$window cached=$cached fresh=$fresh\n" + events.joinToString("\n"))
     }
 
     @Test fun pictures() {
@@ -95,7 +114,7 @@ class KeyboardTest {
         shot("dark")
         tap("Space")
         tap("Emoji")
-        assertNotNull(device.wait(Until.findObject(By.desc("Smileys")), WAIT))
+        assertNotNull(look(By.desc("Smileys")))
         shot("emoji")
         tap("Letters")
         set { settings.mode = "LIGHT"; settings.palette = "MOSS"; settings.numberRow = true }
@@ -109,7 +128,18 @@ class KeyboardTest {
     private fun set(change: () -> Unit) = instrumentation.runOnMainSync(change)
 
     private fun field(): UiObject2 = find("Try the keyboard")
-    private fun find(desc: String): UiObject2 = device.wait(Until.findObject(By.desc(desc)), WAIT) ?: throw AssertionError("\"$desc\" isn't on screen")
+    private fun find(desc: String): UiObject2 = look(By.desc(desc)) ?: throw AssertionError("\"$desc\" isn't on screen")
+
+    /** Waits for [what], reading the screen afresh each time rather than from the test's cache. */
+    private fun look(what: BySelector): UiObject2? {
+        val end = System.currentTimeMillis() + WAIT
+        while (true) {
+            instrumentation.uiAutomation.clearCache()
+            device.findObject(what)?.let { return it }
+            if (System.currentTimeMillis() > end) return null
+            Thread.sleep(50)
+        }
+    }
     private fun key(desc: String) = find(desc)
 
     private fun tap(desc: String) {
@@ -126,7 +156,7 @@ class KeyboardTest {
 
     /** Taps each letter, upper or lower case as the keys show them. */
     private fun type(text: String) = text.forEach { c ->
-        val key = device.wait(Until.findObject(By.desc(java.util.regex.Pattern.compile("[$c${c.uppercase()}]"))), WAIT) ?: throw AssertionError("no key for $c")
+        val key = look(By.desc(java.util.regex.Pattern.compile("[$c${c.uppercase()}]"))) ?: throw AssertionError("no key for $c")
         val at = key.visibleCenter
         device.click(at.x, at.y)
         device.waitForIdle()
