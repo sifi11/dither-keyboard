@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -58,10 +59,12 @@ import dev.sifi11.ditherkeyboard.keys.Page
 
 private val stripHeight = 46.dp
 
-/** The whole keyboard: the strip, the terminal row when it's wanted, and the keys or the emoji. */
+/** The whole keyboard: the strip, the terminal row when it's wanted, and the keys or the emoji. [onDark] hears whether the theme is dark. */
 @Composable
-fun Keyboard(state: KeyboardState, settings: Settings, actions: KeyboardActions) {
+fun Keyboard(state: KeyboardState, settings: Settings, actions: KeyboardActions, onDark: (Boolean) -> Unit) {
     DitherTheme(settings.paletteValue, settings.modeValue, settings.dither) {
+        val dark = Dither.colors.isDark
+        SideEffect { onDark(dark) }
         Box(Modifier.fillMaxWidth().background(Dither.colors.bg), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().navigationBarsPadding().padding(bottom = 4.dp)) {
                 Strip(state, actions)

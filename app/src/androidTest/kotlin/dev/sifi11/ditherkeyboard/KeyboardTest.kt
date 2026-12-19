@@ -94,24 +94,6 @@ class KeyboardTest {
         shot("terminal")
     }
 
-    /** Diagnostic: do screen readers hear about changes in the keyboard's window? */
-    @Test fun keyboardChangesReachAccessibility() {
-        val events = java.util.Collections.synchronizedList(ArrayList<String>())
-        val ui = instrumentation.uiAutomation
-        look(By.desc("Q"))
-        val window = ui.windows.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.id
-        ui.setOnAccessibilityEventListener { events += "window=${it.windowId} type=${android.view.accessibility.AccessibilityEvent.eventTypeToString(it.eventType)} changes=${it.contentChangeTypes}" }
-        val q = look(By.desc("Q"))!!.visibleCenter
-        device.click(q.x, q.y)
-        Thread.sleep(2000)
-        val cached = device.findObject(By.desc("q")) != null
-        ui.clearCache()
-        val fresh = device.findObject(By.desc("q")) != null
-        ui.setOnAccessibilityEventListener(null)
-        val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")!!
-        File(dir, "accessibility.txt").writeText("keyboard window=$window cached=$cached fresh=$fresh\n" + events.joinToString("\n"))
-    }
-
     @Test fun pictures() {
         type("hello")
         shot("dark")

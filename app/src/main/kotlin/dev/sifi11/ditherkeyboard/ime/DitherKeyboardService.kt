@@ -10,6 +10,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -86,8 +87,14 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         }
         return ComposeView(this).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setContent { Keyboard(state, settings, this@DitherKeyboardService) }
+            setContent { Keyboard(state, settings, this@DitherKeyboardService, ::tintNavigation) }
         }
+    }
+
+    /** Android draws its hide and switch buttons over the keyboard's background; keep them readable on it. */
+    private fun tintNavigation(dark: Boolean) {
+        val w = window.window ?: return
+        WindowCompat.getInsetsController(w, w.decorView).isAppearanceLightNavigationBars = !dark
     }
 
     override fun onEvaluateFullscreenMode() = false
