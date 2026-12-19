@@ -1,0 +1,167 @@
+package dev.sifi11.ditherkeyboard.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import design.dither.components.CircleIconButton
+import design.dither.components.CircleSize
+import design.dither.components.Hairline
+import design.dither.components.PillButton
+import design.dither.components.tappable
+import design.dither.dither.ditherScrollEdges
+import design.dither.theme.Dither
+import design.dither.theme.DitherTheme
+import design.dither.theme.Radius
+import dev.sifi11.ditherkeyboard.data.Settings
+import dev.sifi11.ditherkeyboard.data.TerminalRow
+import dev.sifi11.ditherkeyboard.ime.KeyboardActions
+import dev.sifi11.ditherkeyboard.ime.KeyboardState
+import dev.sifi11.ditherkeyboard.keys.Action
+import dev.sifi11.ditherkeyboard.keys.Emoji
+import dev.sifi11.ditherkeyboard.keys.Layouts
+import dev.sifi11.ditherkeyboard.keys.Page
+
+private val stripHeight = 46.dp
+
+/** The whole keyboard: the strip, the terminal row when it's wanted, and the keys or the emoji. */
+@Composable
+fun Keyboard(state: KeyboardState, settings: Settings, actions: KeyboardActions) {
+    DitherTheme(settings.paletteValue, settings.modeValue, settings.dither) {
+        Box(Modifier.fillMaxWidth().background(Dither.colors.bg), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().navigationBarsPadding().padding(bottom = 4.dp)) {
+                Strip(state, actions)
+                val terminal = when (settings.terminalRowValue) {
+                    TerminalRow.Auto -> state.field.raw && !state.field.launcher
+                    TerminalRow.Always -> true
+                    TerminalRow.Never -> false
+                }
+                if (terminal) KeyPlane(remember { listOf(Layouts.terminal) }, 42.dp, state, settings, actions, Modifier.padding(horizontal = 3.dp))
+                // Every page is as tall as the letters, so nothing jumps when switching.
+                val height = settings.rowHeight.dp * if (settings.numberRow) 5 else 4
+                if (state.page == Page.Emoji) {
+                    EmojiPanel(state, settings, actions, Modifier.height(height))
+                } else {
+                    val rows = remember(state.page, settings.arrangementValue, settings.numberRow, state.field.comma) {
+                        Layouts.rows(state.page, settings.arrangementValue, settings.numberRow, state.field.comma)
+                    }
+                    KeyPlane(rows, height, state, settings, actions, Modifier.padding(horizontal = 3.dp))
+                }
+            }
+            Hairline()
+        }
+    }
+}
+
+/** Suggestions while a word is being typed, tools otherwise. */
+@Composable
+private fun Strip(state: KeyboardState, actions: KeyboardActions) {
+    val colors = Dither.colors
+    Row(Modifier.fillMaxWidth().height(stripHeight).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        val words = state.suggestions
+        if (words.isNotEmpty()) {
+            words.forEachIndexed { i, word ->
+                if (i > 0) Box(Modifier.width(1.dp).height(18.dp).background(colors.hairline))
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().padding(vertical = 4.dp, horizontal = 2.dp).clip(RoundedCornerShape(Radius.s))
+                        .tappable({ actions.pick(word.text) }, role = Role.Button),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        word.text, Modifier.padding(horizontal = 6.dp),
+                        style = if (word.fix) Dither.type.bodyStrong.copy(fontWeight = FontWeight(650)) else Dither.type.body,
+                        color = if (word.fix) colors.accent else colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            return@Row
+        }
+        Tool(Glyphs.Settings, "Keyboard settings", actions::openSettings)
+        if (state.offersSwitch) Tool(Glyphs.Switch, "Next keyboard", actions::switchKeyboard)
+        Tool(Glyphs.Paste, "Paste", actions::paste)
+        if (!state.field.raw && !state.field.password) {
+            if (state.selecting) Tool(Glyphs.Copy, "Copy", actions::copy) else Tool(Glyphs.SelectAll, "Select all", actions::selectAll)
+        }
+        Spacer(Modifier.weight(1f))
+        if (state.selecting && state.launcher != null && !state.field.password) {
+            PillButton("Ask Dither", actions::ask, icon = Glyphs.Agent, compact = true)
+            Spacer(Modifier.width(4.dp))
+        }
+        Tool(Glyphs.Hide, "Hide keyboard", actions::hide)
+    }
+}
+
+@Composable
+private fun Tool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) =
+    CircleIconButton(icon, label, onClick, tint = Dither.colors.textSecondary, size = CircleSize.S)
+
+@Composable
+private fun EmojiPanel(state: KeyboardState, settings: Settings, actions: KeyboardActions, modifier: Modifier) {
+    val colors = Dither.colors
+    // Frozen while the panel is open, so emoji don't move under the finger.
+    val recent = remember { settings.list(settings.recentEmoji) }
+    var tab by remember { mutableIntStateOf(if (recent.isEmpty()) 1 else 0) }
+    val grid = rememberLazyGridState()
+    LaunchedEffect(tab) { grid.scrollToItem(0) }
+    Column(modifier.fillMaxWidth()) {
+        val shown = if (tab == 0) recent else Emoji.categories[tab - 1].emoji
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            if (shown.isEmpty()) Text("Emoji you use show up here", style = Dither.type.small, color = colors.textTertiary)
+            LazyVerticalGrid(GridCells.Adaptive(44.dp), Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 6.dp).ditherScrollEdges(grid, bottom = 14.dp), grid) {
+                items(shown) { emoji ->
+                    Box(Modifier.size(46.dp).clip(RoundedCornerShape(Radius.s)).tappable({ actions.emoji(emoji) }, scale = 0.86f), contentAlignment = Alignment.Center) {
+                        Text(emoji, fontSize = 26.sp, color = colors.text)
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+            CircleIconButton(Glyphs.Keyboard, "Letters", { actions.press(Action.Show(state.field.page)) }, size = CircleSize.S)
+            for (i in 0..Emoji.categories.size) {
+                val name = if (i == 0) "Recent" else Emoji.categories[i - 1].name
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().padding(vertical = 5.dp).clip(RoundedCornerShape(Radius.s))
+                        .background(if (i == tab) colors.accentWash else Color.Transparent)
+                        .tappable({ tab = i }, role = Role.Tab)
+                        .semantics { contentDescription = name; selected = i == tab },
+                    contentAlignment = Alignment.Center,
+                ) { Text(if (i == 0) "🕘" else Emoji.categories[i - 1].emoji.first(), fontSize = 17.sp, maxLines = 1) }
+            }
+            CircleIconButton(Glyphs.Delete, "Delete", { actions.press(Action.Delete) }, size = CircleSize.S)
+        }
+    }
+}

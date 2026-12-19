@@ -1,0 +1,151 @@
+package dev.sifi11.ditherkeyboard.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings as AndroidSettings
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import design.dither.components.DitherChip
+import design.dither.components.DitherSwitch
+import design.dither.components.ListRow
+import design.dither.components.PillButton
+import design.dither.components.ScreenHeader
+import design.dither.components.SectionHeader
+import design.dither.components.SegmentedTabs
+import design.dither.dither.ditherScrollEdges
+import design.dither.theme.Dither
+import design.dither.theme.DitherPalette
+import design.dither.theme.Radius
+import design.dither.theme.ThemeMode
+import design.dither.theme.label
+import dev.sifi11.ditherkeyboard.BuildConfig
+import dev.sifi11.ditherkeyboard.data.Settings
+import dev.sifi11.ditherkeyboard.data.TerminalRow
+import dev.sifi11.ditherkeyboard.keys.Arrangement as Letters
+
+private val modes = listOf("Auto" to ThemeMode.SYSTEM, "Light" to ThemeMode.LIGHT, "Soft" to ThemeMode.SOFT, "White" to ThemeMode.WHITE, "Dark" to ThemeMode.DARK, "Black" to ThemeMode.BLACK)
+private val heights = listOf("Short" to 48f, "Normal" to 54f, "Tall" to 60f)
+
+/** How far along turning the keyboard on is. */
+enum class Setup { Off, Enabled, Chosen }
+
+@Composable
+fun SettingsScreen(s: Settings, setup: Setup) {
+    val context = LocalContext.current
+    val colors = Dither.colors
+    val list = rememberLazyListState()
+    Column(Modifier.fillMaxSize().background(colors.bg).imePadding()) {
+        ScreenHeader("Keyboard", large = true)
+        LazyColumn(Modifier.fillMaxSize().ditherScrollEdges(list), list, contentPadding = PaddingValues(bottom = 48.dp)) {
+            if (setup != Setup.Chosen) item {
+                val shape = RoundedCornerShape(Radius.l)
+                Column(
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(shape).background(colors.raised).border(1.dp, colors.hairline, shape).padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(if (setup == Setup.Off) "Turn on Dither Keyboard" else "Switch to Dither Keyboard", style = Dither.type.title, color = colors.text)
+                    Text(
+                        if (setup == Setup.Off) "Android will warn that a keyboard can see what you type. This one has no internet access, so nothing you type can leave the phone through it."
+                        else "It's on. Pick it as the keyboard to use.",
+                        style = Dither.type.small, color = colors.textSecondary,
+                    )
+                    if (setup == Setup.Off) PillButton("Open keyboard settings", { context.startActivity(Intent(AndroidSettings.ACTION_INPUT_METHOD_SETTINGS)) })
+                    else PillButton("Choose keyboard", { context.getSystemService(InputMethodManager::class.java).showInputMethodPicker() })
+                }
+            }
+            item { TryIt() }
+
+            item { SectionHeader("Look") }
+            item { Chips { DitherPalette.entries.forEach { p -> DitherChip(p.label, s.paletteValue == p, { s.palette = p.name }) } } }
+            item { SegmentedTabs(modes.map { it.first }, modes.indexOfFirst { it.second == s.modeValue }.coerceAtLeast(0), { s.mode = modes[it].second.name }) }
+            item { Toggle("Dithering", "Keys dissolve in Bayer dots", s.dither > 0f) { s.dither = if (it) 1f else 0f } }
+
+            item { SectionHeader("Keys") }
+            item { Chips { Letters.entries.forEach { a -> DitherChip(a.label, s.arrangementValue == a, { s.arrangement = a.name }) } } }
+            item { SegmentedTabs(heights.map { it.first }, heights.indexOfFirst { it.second == s.rowHeight }.coerceAtLeast(0), { s.rowHeight = heights[it].second }) }
+            item { Toggle("Number row", "Always show digits above the letters", s.numberRow) { s.numberRow = it } }
+            item { Toggle("Letter previews", "Show the letter above your finger", s.previews) { s.previews = it } }
+            item { Toggle("Vibrate on keypress", null, s.haptics) { s.haptics = it } }
+            item { ListRow("Terminal row", supporting = "Esc, Tab, Ctrl, Alt and arrows") }
+            item { SegmentedTabs(listOf("In terminals", "Always", "Never"), s.terminalRowValue.ordinal, { s.terminalRow = TerminalRow.entries[it].name }) }
+
+            item { SectionHeader("Typing") }
+            item { Toggle("Suggestions", "English words above the keys", s.suggestions) { s.suggestions = it } }
+            item { Toggle("Autocorrect", "Backspace takes a correction back", s.autocorrect) { s.autocorrect = it } }
+            item { Toggle("Capital letters", "At the start of a sentence", s.autoCapitals) { s.autoCapitals = it } }
+            item { Toggle("Full stop with two spaces", null, s.autoPeriod) { s.autoPeriod = it } }
+            if (s.kept.isNotEmpty() || s.recentEmoji.isNotEmpty()) item {
+                ListRow("Forget what it learned", supporting = "${s.list(s.kept).size} kept words and recent emoji", onClick = { s.kept = ""; s.recentEmoji = "" })
+            }
+
+            item { SectionHeader("About") }
+            item {
+                ListRow("Dither Keyboard ${BuildConfig.VERSION_NAME}", supporting = "Built with the Dither design system", onClick = {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/sifi11/dither-keyboard"))) }
+                })
+            }
+        }
+    }
+}
+
+@Composable
+private fun TryIt() {
+    val colors = Dither.colors
+    var text by remember { mutableStateOf("") }
+    val shape = RoundedCornerShape(Radius.l)
+    BasicTextField(
+        text, { text = it },
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().semantics { contentDescription = "Try the keyboard" },
+        textStyle = Dither.type.body.copy(color = colors.text),
+        cursorBrush = SolidColor(colors.accent),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        decorationBox = { inner ->
+            Row(Modifier.clip(shape).background(colors.surface).border(1.dp, colors.hairline, shape).padding(horizontal = 18.dp, vertical = 16.dp)) {
+                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+                    if (text.isEmpty()) Text("Try it here", style = Dither.type.body, color = colors.textTertiary)
+                    inner()
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun Chips(content: @Composable () -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+}
+
+@Composable
+private fun Toggle(title: String, supporting: String?, value: Boolean, onChange: (Boolean) -> Unit) {
+    ListRow(title, supporting = supporting, onClick = { onChange(!value) }, trailing = { DitherSwitch(value, null, Modifier.padding(end = 12.dp)) })
+}

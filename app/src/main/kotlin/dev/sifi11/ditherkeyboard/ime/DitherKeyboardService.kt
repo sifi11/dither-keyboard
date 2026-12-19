@@ -1,0 +1,351 @@
+package dev.sifi11.ditherkeyboard.ime
+
+import android.content.Intent
+import android.graphics.Color
+import android.inputmethodservice.InputMethodService
+import android.os.SystemClock
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import dev.sifi11.ditherkeyboard.DitherKeyboardApp
+import dev.sifi11.ditherkeyboard.MainActivity
+import dev.sifi11.ditherkeyboard.keys.Action
+import dev.sifi11.ditherkeyboard.keys.Arrangement
+import dev.sifi11.ditherkeyboard.keys.Geometry
+import dev.sifi11.ditherkeyboard.keys.Page
+import dev.sifi11.ditherkeyboard.typing.Editor
+import dev.sifi11.ditherkeyboard.typing.Suggester
+import dev.sifi11.ditherkeyboard.typing.Typist
+import dev.sifi11.ditherkeyboard.ui.Keyboard
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** The keyboard itself: connects the keys in [Keyboard] to the text field through [Typist]. */
+class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner, KeyboardActions {
+    private val registry = LifecycleRegistry(this)
+    private val saved = SavedStateRegistryController.create(this)
+    override val lifecycle: Lifecycle get() = registry
+    override val savedStateRegistry: SavedStateRegistry get() = saved.savedStateRegistry
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val settings get() = DitherKeyboardApp.instance.settings
+    private val state = KeyboardState()
+
+    private var suggester: Suggester? = null
+    private var suggesterFor: Arrangement? = null
+    private var suggesting: Job? = null
+
+    /** Shift was tapped since the last letter, so the field's own idea of capitals has to wait. */
+    private var manualShift = false
+    private var shiftTapped = 0L
+
+    private val editor = object : Editor {
+        override fun compose(text: String) { currentInputConnection?.setComposingText(text, 1) }
+        override fun commit(text: String) { currentInputConnection?.commitText(text, 1) }
+        override fun finish() { currentInputConnection?.finishComposingText() }
+        override fun removeBefore(count: Int) { currentInputConnection?.deleteSurroundingText(count, 0) }
+        override fun textBefore(count: Int) = currentInputConnection?.getTextBeforeCursor(count, 0)?.toString().orEmpty()
+        // A key press lets the field remove whole emoji and selections, and works in terminals.
+        override fun delete() = sendKey(KeyEvent.KEYCODE_DEL)
+    }
+    private val typist = Typist(editor).apply {
+        correct = { word -> if (settings.autocorrect) suggester?.correction(word) else null }
+        onKept = ::keep
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        saved.performRestore(null)
+        registry.currentState = Lifecycle.State.CREATED
+    }
+
+    override fun onCreateInputView(): View {
+        window.window?.let { w ->
+            w.decorView.setViewTreeLifecycleOwner(this)
+            w.decorView.setViewTreeSavedStateRegistryOwner(this)
+            // The keyboard draws its own background down behind the navigation bar.
+            @Suppress("DEPRECATION")
+            w.navigationBarColor = Color.TRANSPARENT
+            w.isNavigationBarContrastEnforced = false
+        }
+        return ComposeView(this).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent { Keyboard(state, settings, this@DitherKeyboardService) }
+        }
+    }
+
+    override fun onEvaluateFullscreenMode() = false
+
+    override fun onStartInput(info: EditorInfo, restarting: Boolean) {
+        super.onStartInput(info, restarting)
+        typist.reset()
+        refreshSuggestions()
+    }
+
+    override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        registry.currentState = Lifecycle.State.RESUMED
+        val field = Field.of(info)
+        // Some apps restart input after every letter; that shouldn't throw the user off the symbols page.
+        if (!restarting || field != state.field) state.page = field.page
+        state.field = field
+        state.ctrl = false
+        state.alt = false
+        state.selecting = info.initialSelStart != info.initialSelEnd
+        state.launcher = LAUNCHERS.firstOrNull { runCatching { packageManager.getPackageInfo(it, 0) }.isSuccess }
+        state.offersSwitch = shouldOfferSwitchingToNextInputMethod()
+        typist.composes = field.suggests && (settings.suggestions || settings.autocorrect)
+        typist.autoPeriod = settings.autoPeriod && field.suggests
+        if (!restarting) {
+            manualShift = false
+            state.shift = Shift.Off
+        }
+        refreshCapitals()
+        if (typist.composes) loadSuggester()
+    }
+
+    override fun onWindowHidden() {
+        super.onWindowHidden()
+        registry.currentState = Lifecycle.State.CREATED
+    }
+
+    override fun onDestroy() {
+        registry.currentState = Lifecycle.State.DESTROYED
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    override fun onUpdateSelection(oldStart: Int, oldEnd: Int, start: Int, end: Int, wordStart: Int, wordEnd: Int) {
+        super.onUpdateSelection(oldStart, oldEnd, start, end, wordStart, wordEnd)
+        state.selecting = start != end
+        val word = typist.word
+        if (word.isNotEmpty()) {
+            // The cursor left the word, or the app cleared the field under it.
+            val left = wordEnd >= 0 && (start != wordEnd || end != wordEnd)
+            val gone = wordEnd < 0 && start < word.length
+            if (left || gone) {
+                typist.finish()
+                refreshSuggestions()
+            }
+        }
+        refreshCapitals()
+    }
+
+    // --- Keys ---
+
+    override fun press(action: Action) {
+        when (action) {
+            is Action.Text -> {
+                val upper = state.shift != Shift.Off
+                type(if (upper) upper(action.text) else action.text)
+                return
+            }
+            Action.Space -> if (modified()) sendModified(" ") else {
+                typist.space()
+                if (state.page != Page.Number) state.page = Page.Letters
+            }
+            Action.Delete -> if (modified()) sendKey(KeyEvent.KEYCODE_DEL, meta()) else typist.backspace()
+            Action.Enter -> enter()
+            Action.Shift -> shift()
+            Action.Ctrl -> state.ctrl = !state.ctrl
+            Action.Alt -> state.alt = !state.alt
+            is Action.Raw -> {
+                typist.finish()
+                sendKey(action.code, meta() or if (state.shift != Shift.Off && action.code == KeyEvent.KEYCODE_TAB) KeyEvent.META_SHIFT_ON else 0)
+                releaseModifiers()
+            }
+            is Action.Show -> {
+                state.page = action.page
+                return
+            }
+        }
+        refreshSuggestions()
+    }
+
+    override fun type(text: String) {
+        if (modified()) sendModified(text) else typist.type(text)
+        manualShift = false
+        if (state.shift == Shift.Once) state.shift = Shift.Off
+        // An apostrophe is nearly always followed by more of the word.
+        if (text == "'" && state.page != Page.Letters) state.page = Page.Letters
+        refreshSuggestions()
+    }
+
+    override fun emoji(text: String) {
+        typist.type(text)
+        if (!state.field.private) {
+            settings.recentEmoji = (listOf(text) + settings.list(settings.recentEmoji).filter { it != text }).take(32).joinToString("\n")
+        }
+        refreshSuggestions()
+    }
+
+    override fun moveCursor(by: Int) {
+        typist.finish()
+        refreshSuggestions()
+        val code = if (by < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+        val text = currentInputConnection?.let { if (by < 0) it.getTextBeforeCursor(1, 0) else it.getTextAfterCursor(1, 0) }
+        // At the end of the text an arrow key would move focus to another view.
+        if (state.field.raw || !text.isNullOrEmpty()) sendKey(code)
+    }
+
+    override fun pick(text: String) {
+        // Picking what was typed over a correction says the word is right.
+        if (text == typist.word && state.suggestions.any { it.fix }) keep(text)
+        typist.pick(text)
+        refreshSuggestions()
+    }
+
+    private fun enter() {
+        typist.finish()
+        val info = currentInputEditorInfo
+        val field = state.field
+        when {
+            modified() -> {
+                sendKey(KeyEvent.KEYCODE_ENTER, meta())
+                releaseModifiers()
+            }
+            field.enter != EnterKind.Newline -> currentInputConnection?.performEditorAction(info.imeOptions and EditorInfo.IME_MASK_ACTION)
+            field.multiline && !field.raw -> editor.commit("\n")
+            else -> sendKey(KeyEvent.KEYCODE_ENTER)
+        }
+    }
+
+    private fun shift() {
+        val now = SystemClock.uptimeMillis()
+        state.shift = when (state.shift) {
+            Shift.Off -> Shift.Once
+            Shift.Once -> if (manualShift && now - shiftTapped < DOUBLE_TAP) Shift.Lock else Shift.Off
+            Shift.Lock -> Shift.Off
+        }
+        shiftTapped = now
+        manualShift = true
+    }
+
+    private fun refreshCapitals() {
+        if (state.shift == Shift.Lock || manualShift) return
+        val info = currentInputEditorInfo ?: return
+        val wanted = settings.autoCapitals && !state.field.raw && state.field.page == Page.Letters && info.inputType != 0 &&
+            (currentInputConnection?.getCursorCapsMode(info.inputType) ?: 0) != 0
+        state.shift = if (wanted) Shift.Once else Shift.Off
+    }
+
+    private fun modified() = state.ctrl || state.alt
+    private fun meta() = (if (state.ctrl) KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON else 0) or
+        (if (state.alt) KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON else 0)
+
+    private fun releaseModifiers() {
+        state.ctrl = false
+        state.alt = false
+    }
+
+    /** Sends [text] as a key press with Ctrl or Alt held, or types it if no key makes it. */
+    private fun sendModified(text: String) {
+        typist.finish()
+        val press = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(text.toCharArray())
+            ?.firstOrNull { it.action == KeyEvent.ACTION_DOWN && !KeyEvent.isModifierKey(it.keyCode) }
+        if (press != null) sendKey(press.keyCode, press.metaState or meta()) else editor.commit(text)
+        releaseModifiers()
+    }
+
+    private fun sendKey(code: Int, meta: Int = 0) {
+        val connection = currentInputConnection ?: return
+        val now = SystemClock.uptimeMillis()
+        val flags = KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE
+        connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, meta, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, flags))
+        connection.sendKeyEvent(KeyEvent(now, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, code, 0, meta, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, flags))
+    }
+
+    // --- Suggestions ---
+
+    private fun loadSuggester() {
+        val arrangement = settings.arrangementValue
+        val ready = suggester
+        if (ready != null && suggesterFor == arrangement) {
+            ready.kept = settings.list(settings.kept).toSet()
+            return
+        }
+        scope.launch {
+            val dictionary = DitherKeyboardApp.instance.dictionary.await()
+            suggester = Suggester(dictionary, Geometry.neighbours(arrangement)).also { it.kept = settings.list(settings.kept).toSet() }
+            suggesterFor = arrangement
+            refreshSuggestions()
+        }
+    }
+
+    private fun refreshSuggestions() {
+        suggesting?.cancel()
+        val word = typist.word
+        val from = suggester
+        if (word.isEmpty() || from == null || !settings.suggestions) {
+            state.suggestions = emptyList()
+            return
+        }
+        val autocorrect = settings.autocorrect
+        suggesting = scope.launch {
+            val found = withContext(Dispatchers.Default) { from.suggest(word) }
+            if (typist.word == word) state.suggestions = if (autocorrect) found else found.map { it.copy(fix = false) }
+        }
+    }
+
+    private fun keep(word: String) {
+        val lower = word.lowercase()
+        suggester?.let { it.kept += lower }
+        if (!state.field.private) settings.kept = (settings.list(settings.kept).filter { it != lower } + lower).takeLast(500).joinToString("\n")
+    }
+
+    // --- The strip ---
+
+    override fun copy() { currentInputConnection?.performContextMenuAction(android.R.id.copy) }
+
+    override fun paste() {
+        typist.finish()
+        currentInputConnection?.performContextMenuAction(android.R.id.paste)
+    }
+
+    override fun selectAll() {
+        typist.finish()
+        currentInputConnection?.performContextMenuAction(android.R.id.selectAll)
+    }
+
+    /** Shares the selected text with Dither Launcher, which starts a task with it. */
+    override fun ask() {
+        val target = state.launcher ?: return
+        val text = currentInputConnection?.getSelectedText(0)?.toString()?.takeIf { it.isNotBlank() } ?: return
+        val intent = Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(target).putExtra(Intent.EXTRA_TEXT, text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { startActivity(intent) }
+        requestHideSelf(0)
+    }
+
+    override fun hide() = requestHideSelf(0)
+
+    override fun switchKeyboard() { switchToNextInputMethod(false) }
+
+    override fun openSettings() {
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        requestHideSelf(0)
+    }
+
+    companion object {
+        private const val DOUBLE_TAP = 350L
+        private val LAUNCHERS = listOf("dev.sifi11.ditherlauncher", "dev.sifi11.ditherlauncher.debug")
+
+        /** Upper case, unless that takes more than one character ("ß"). */
+        fun upper(text: String) = text.uppercase().takeIf { it.length == text.length } ?: text
+    }
+}
