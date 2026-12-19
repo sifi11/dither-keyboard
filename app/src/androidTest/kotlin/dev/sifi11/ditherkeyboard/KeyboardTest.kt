@@ -40,6 +40,9 @@ class KeyboardTest {
 
     @Before fun open() {
         val ime = "${app.packageName}/dev.sifi11.ditherkeyboard.ime.DitherKeyboardService"
+        // A slow emulator's own launcher can hang, and its "isn't responding" dialog would cover the app.
+        device.executeShellCommand("settings put global hide_error_dialogs 1")
+        device.executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
         device.executeShellCommand("ime enable $ime")
         device.executeShellCommand("ime set $ime")
         set { settings.mode = "DARK"; settings.palette = "SLATE"; settings.terminalRow = TerminalRow.Auto.name; settings.numberRow = false; settings.kept = "" }
