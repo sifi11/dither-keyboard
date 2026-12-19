@@ -13,7 +13,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
 import org.junit.runner.RunWith
 
 /** Turns the real keyboard on, types on it by touch, and takes the pictures in docs/images. */
@@ -23,6 +26,16 @@ class KeyboardTest {
     private val device = UiDevice.getInstance(instrumentation)
     private val app = instrumentation.targetContext
     private val settings get() = DitherKeyboardApp.instance.settings
+
+    /** Says what was on screen when a test failed. */
+    @get:Rule val report = object : TestWatcher() {
+        override fun failed(e: Throwable, description: Description) {
+            val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+            device.takeScreenshot(File(dir, "failed-${description.methodName}.png"))
+            device.dumpWindowHierarchy(File(dir, "failed-${description.methodName}.xml"))
+            File(dir, "failed-${description.methodName}.log").writeText(device.executeShellCommand("logcat -d -t 1500"))
+        }
+    }
 
     @Before fun open() {
         val ime = "${app.packageName}/dev.sifi11.ditherkeyboard.ime.DitherKeyboardService"

@@ -16,7 +16,7 @@ class SuggesterTest {
 
     @Test fun fixesCommonSlips() {
         val slips = mapOf(
-            "teh" to "the", "helo" to "hello", "dont" to "don't", "thier" to "their", "recieve" to "receive",
+            "teh" to "the", "adn" to "and", "helo" to "hello", "dont" to "don't", "thier" to "their", "recieve" to "receive",
             "becuase" to "because", "tomorow" to "tomorrow", "definately" to "definitely", "keybiard" to "keyboard", "i" to "I", "monday" to "Monday",
         )
         assertEquals(slips, slips.mapValues { suggester.correction(it.key) })

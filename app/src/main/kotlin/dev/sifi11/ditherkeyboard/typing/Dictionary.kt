@@ -55,6 +55,8 @@ class Dictionary(words: List<Pair<String, Int>>) {
         for (j in 1..n) rows[0][j] = rows[0][j - 1] + extra(t, j - 1)
         // prefix[d]: the cheapest way all of [typed] matches the first 1..d letters, for completions.
         val prefix = FloatArray(MAX_LENGTH + 2) { Float.MAX_VALUE }
+        // low[d]: the cheapest entry of rows[d].
+        val low = FloatArray(MAX_LENGTH + 2)
         var valid = 0
         var dead = Int.MAX_VALUE
         val best = ArrayList<Match>(limit + 1)
@@ -88,9 +90,12 @@ class Dictionary(words: List<Pair<String, Int>>) {
                     row[j] = v
                     if (v < lowest) lowest = v
                 }
+                // A swap reaches past the next row, so the row above still counts for one more letter.
+                val reachable = min(lowest, low[d] + SWAP)
                 d++
+                low[d] = lowest
                 prefix[d] = min(prefix[d - 1], row[n])
-                if (lowest > max && prefix[d] > COMPLETION) {
+                if (reachable > max && prefix[d] > COMPLETION) {
                     dead = d
                     break
                 }
