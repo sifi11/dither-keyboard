@@ -127,7 +127,7 @@ class KeyboardTest {
 
     private fun set(change: () -> Unit) = instrumentation.runOnMainSync(change)
 
-    private fun field(): UiObject2 = find("Try the keyboard")
+    private fun field(): UiObject2 = look(By.clazz("android.widget.EditText")) ?: throw AssertionError("The text field isn't on screen")
     private fun find(desc: String): UiObject2 = look(By.desc(desc)) ?: throw AssertionError("\"$desc\" isn't on screen")
 
     /** Waits for [what], reading the screen afresh each time rather than from the test's cache. */
