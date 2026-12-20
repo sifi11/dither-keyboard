@@ -96,8 +96,8 @@ fun SettingsScreen(s: Settings, link: LauncherLink, setup: Setup) {
 
             item { SectionHeader("Look") }
             if (link.launcher != null) item {
-                if (link.linked) Toggle("Match Dither Launcher", "One look for both: a change here or there changes the other", s.matchLauncher) { s.matchLauncher = it }
-                else ListRow("Match Dither Launcher", supporting = "Update Dither Launcher to share one look")
+                if (link.linked) Toggle("Match Dither Launcher", "Changing either one changes both", s.matchLauncher) { s.matchLauncher = it }
+                else ListRow("Match Dither Launcher", supporting = "Needs a newer Dither Launcher")
             }
             item { Chips { DitherPalette.entries.forEach { p -> DitherChip(p.label, look.palette == p, { wear(look.copy(palette = p)) }) } } }
             item { SegmentedTabs(modes.map { it.first }, modes.indexOfFirst { it.second == look.mode }.coerceAtLeast(0), { wear(look.copy(mode = modes[it].second)) }) }
