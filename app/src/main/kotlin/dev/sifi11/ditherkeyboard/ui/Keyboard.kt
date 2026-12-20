@@ -62,6 +62,9 @@ import dev.sifi11.ditherkeyboard.launcher.LauncherLink
 
 private val stripHeight = 46.dp
 
+/** Keeps the bottom row clear of the hide and switch buttons Android draws below it, so reaching for ?123 or the comma doesn't hit them. */
+private val bottomGap = 16.dp
+
 /** The whole keyboard: the strip, the terminal row when it's wanted, and the keys or the emoji. [onDark] hears whether the theme is dark. */
 @Composable
 fun Keyboard(state: KeyboardState, settings: Settings, link: LauncherLink, actions: KeyboardActions, onDark: (Boolean) -> Unit) {
@@ -69,7 +72,7 @@ fun Keyboard(state: KeyboardState, settings: Settings, link: LauncherLink, actio
         val dark = Dither.colors.isDark
         SideEffect { onDark(dark) }
         Box(Modifier.fillMaxWidth().background(Dither.colors.bg), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().navigationBarsPadding().padding(bottom = 4.dp)) {
+            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().navigationBarsPadding().padding(bottom = bottomGap)) {
                 Strip(state, link, actions)
                 val terminal = when (settings.terminalRowValue) {
                     TerminalRow.Auto -> state.field.raw && !state.field.launcher
