@@ -1,6 +1,8 @@
 package dev.sifi11.ditherkeyboard
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -103,10 +105,17 @@ class KeyboardTest {
     }
 
     @Test fun micReplacesHide() {
-        key("Hide keyboard")
+        val corner = key("Hide keyboard").visibleBounds
+        val hide = pixels(corner)
         set { settings.superwhisper = true }
         key("Dictate with Superwhisper")
         assertTrue("the hide button is still there", device.wait(Until.gone(By.desc("Hide keyboard")), WAIT))
+        // Screen readers hear about the mic a moment before it is drawn.
+        val end = System.currentTimeMillis() + WAIT
+        while (pixels(corner).contentEquals(hide)) {
+            assertTrue("the mic was never drawn", System.currentTimeMillis() < end)
+            Thread.sleep(50)
+        }
         shot("mic")
     }
 
@@ -230,6 +239,12 @@ class KeyboardTest {
         val end = System.currentTimeMillis() + WAIT
         while (field().text != text && System.currentTimeMillis() < end) Thread.sleep(50)
         assertEquals(text, field().text)
+    }
+
+    /** What is drawn on screen inside [area]. */
+    private fun pixels(area: Rect): IntArray {
+        val screen = instrumentation.uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
+        return IntArray(area.width() * area.height()).also { screen.getPixels(it, 0, area.width(), area.left, area.top, area.width(), area.height()) }
     }
 
     private fun shot(name: String) {
