@@ -53,7 +53,7 @@ class KeyboardTest {
         device.executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
         device.executeShellCommand("ime enable $ime")
         device.executeShellCommand("ime set $ime")
-        set { settings.mode = "DARK"; settings.palette = "SLATE"; settings.terminalRow = TerminalRow.Auto.name; settings.numberRow = false; settings.kept = "" }
+        set { settings.mode = "DARK"; settings.palette = "SLATE"; settings.terminalRow = TerminalRow.Auto.name; settings.numberRow = false; settings.superwhisper = false; settings.kept = "" }
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         field().click()
         key("Space")
@@ -100,6 +100,14 @@ class KeyboardTest {
         tap("Delete")
         assertTrue(look(By.text("Try it here")) != null)
         shot("terminal")
+    }
+
+    @Test fun micReplacesHide() {
+        key("Hide keyboard")
+        set { settings.superwhisper = true }
+        key("Dictate with Superwhisper")
+        assertTrue("the hide button is still there", device.wait(Until.gone(By.desc("Hide keyboard")), WAIT))
+        shot("mic")
     }
 
     @Test fun pictures() {

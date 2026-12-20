@@ -51,6 +51,7 @@ import design.dither.theme.label
 import dev.sifi11.ditherkeyboard.BuildConfig
 import dev.sifi11.ditherkeyboard.data.Settings
 import dev.sifi11.ditherkeyboard.data.TerminalRow
+import dev.sifi11.ditherkeyboard.ime.Superwhisper
 import dev.sifi11.ditherkeyboard.keys.Arrangement as Letters
 import dev.sifi11.ditherkeyboard.launcher.LauncherLink
 import dev.sifi11.ditherkeyboard.launcher.Look
@@ -118,6 +119,13 @@ fun SettingsScreen(s: Settings, link: LauncherLink, setup: Setup) {
             item { Toggle("Autocorrect", "Backspace takes a correction back", s.autocorrect) { s.autocorrect = it } }
             item { Toggle("Capital letters", "At the start of a sentence", s.autoCapitals) { s.autoCapitals = it } }
             item { Toggle("Full stop with two spaces", null, s.autoPeriod) { s.autoPeriod = it } }
+            item {
+                Toggle(
+                    "Dictate with Superwhisper",
+                    if (Superwhisper.installed(context)) "A mic replaces the hide button" else "A mic replaces the hide button. Superwhisper isn't installed; tap the mic to get it",
+                    s.superwhisper,
+                ) { s.superwhisper = it }
+            }
             if (s.kept.isNotEmpty() || s.recentEmoji.isNotEmpty()) item {
                 ListRow("Forget what it learned", supporting = "${s.list(s.kept).size} kept words and recent emoji", onClick = { s.kept = ""; s.recentEmoji = "" })
             }
