@@ -55,7 +55,7 @@ class KeyboardTest {
         device.executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
         device.executeShellCommand("ime enable $ime")
         device.executeShellCommand("ime set $ime")
-        set { settings.mode = "DARK"; settings.palette = "SLATE"; settings.terminalRow = TerminalRow.Auto.name; settings.numberRow = false; settings.superwhisper = false; settings.kept = "" }
+        set { settings.mode = "DARK"; settings.palette = "SLATE"; settings.terminalRow = TerminalRow.Auto.name; settings.numberRow = false; settings.dictation = false; settings.kept = "" }
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         field().click()
         key("Space")
@@ -107,8 +107,8 @@ class KeyboardTest {
     @Test fun micReplacesHide() {
         val corner = key("Hide keyboard").visibleBounds
         val hide = pixels(corner)
-        set { settings.superwhisper = true }
-        key("Dictate with Superwhisper")
+        set { settings.dictation = true }
+        key("Dictate")
         assertTrue("the hide button is still there", device.wait(Until.gone(By.desc("Hide keyboard")), WAIT))
         // Screen readers hear about the mic a moment before it is drawn.
         val end = System.currentTimeMillis() + WAIT
@@ -117,6 +117,22 @@ class KeyboardTest {
             Thread.sleep(50)
         }
         shot("mic")
+    }
+
+    @Test fun micListensInTheKeyboard() {
+        device.executeShellCommand("pm grant ${app.packageName} android.permission.RECORD_AUDIO")
+        set { settings.dictation = true }
+        tap("Dictate")
+        // The strip turns over to dictation, whether this emulator can recognise speech or only says it can't.
+        assertTrue("the strip never showed dictation", gone(By.desc("Paste")))
+        field()
+        shot("listening")
+        // Typing ends it, and the word typed goes in as usual.
+        type("a")
+        tap("Space")
+        assertNotNull("the tools didn't come back", look(By.desc("Paste")))
+        assertNotNull(look(By.desc("Dictate")))
+        assertTrue(field().text, field().text.trimEnd().endsWith("a", ignoreCase = true))
     }
 
     @Test fun pictures() {
@@ -214,6 +230,17 @@ class KeyboardTest {
         }
     }
     private fun key(desc: String) = find(desc)
+
+    /** Waits for [what] to leave the screen, reading it afresh each time. */
+    private fun gone(what: BySelector): Boolean {
+        val end = System.currentTimeMillis() + WAIT
+        while (true) {
+            instrumentation.uiAutomation.clearCache()
+            if (device.findObject(what) == null) return true
+            if (System.currentTimeMillis() > end) return false
+            Thread.sleep(50)
+        }
+    }
 
     private fun tap(desc: String) {
         val at = key(desc).visibleCenter

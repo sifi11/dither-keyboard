@@ -2,12 +2,17 @@
 <!-- No INTERNET permission, on purpose: a keyboard sees everything typed, so this one can't send any of it. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Voice typing, and only that. Asked for when it's turned on; the audio goes to the phone's speech service. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
     <queries>
         <!-- Selected text can be handed to Dither Launcher when it is installed. -->
         <package android:name="dev.sifi11.ditherlauncher" />
         <package android:name="dev.sifi11.ditherlauncher.debug" />
-        <!-- The mic button hands dictation to Superwhisper when it is installed. -->
-        <package android:name="com.superultra.superwhisper" />
+        <!-- The mic button uses the phone's speech recognition service. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
     </queries>
 
     <application

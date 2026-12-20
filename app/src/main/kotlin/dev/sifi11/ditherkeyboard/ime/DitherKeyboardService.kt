@@ -48,6 +48,9 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
     private val settings get() = DitherKeyboardApp.instance.settings
     private val link get() = DitherKeyboardApp.instance.link
     private val state = KeyboardState()
+    private val dictation = Dictation(this, ::heard)
+    /** Where dictated words go: after a space or not, and starting a sentence or not. Set as dictation starts. */
+    private var spoken = Spoken()
 
     private var suggester: Suggester? = null
     private var suggesterFor: Arrangement? = null
@@ -88,7 +91,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         }
         return ComposeView(this).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setContent { Keyboard(state, settings, link, this@DitherKeyboardService, ::tintNavigation) }
+            setContent { Keyboard(state, settings, link, dictation, this@DitherKeyboardService, ::tintNavigation) }
         }
     }
 
@@ -128,12 +131,19 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         if (typist.composes) loadSuggester()
     }
 
+    override fun onFinishInputView(finishingInput: Boolean) {
+        quiet()
+        super.onFinishInputView(finishingInput)
+    }
+
     override fun onWindowHidden() {
+        quiet()
         super.onWindowHidden()
         registry.currentState = Lifecycle.State.CREATED
     }
 
     override fun onDestroy() {
+        dictation.stop(keep = false)
         registry.currentState = Lifecycle.State.DESTROYED
         scope.cancel()
         super.onDestroy()
@@ -158,6 +168,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
     // --- Keys ---
 
     override fun press(action: Action) {
+        quiet()
         when (action) {
             is Action.Text -> {
                 val upper = state.shift != Shift.Off
@@ -187,6 +198,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
     }
 
     override fun type(text: String) {
+        quiet()
         if (modified()) sendModified(text) else typist.type(text)
         manualShift = false
         if (state.shift == Shift.Once) state.shift = Shift.Off
@@ -196,6 +208,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
     }
 
     override fun emoji(text: String) {
+        quiet()
         typist.type(text)
         if (!state.field.private) {
             settings.recentEmoji = (listOf(text) + settings.list(settings.recentEmoji).filter { it != text }).take(32).joinToString("\n")
@@ -204,6 +217,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
     }
 
     override fun moveCursor(by: Int) {
+        quiet()
         typist.finish()
         refreshSuggestions()
         val code = if (by < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
@@ -213,6 +227,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
     }
 
     override fun pick(text: String) {
+        quiet()
         // Picking what was typed over a correction says the word is right.
         if (text == typist.word && state.suggestions.any { it.fix }) keep(text)
         typist.pick(text)
@@ -322,11 +337,13 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
     override fun copy() { currentInputConnection?.performContextMenuAction(android.R.id.copy) }
 
     override fun paste() {
+        quiet()
         typist.finish()
         currentInputConnection?.performContextMenuAction(android.R.id.paste)
     }
 
     override fun selectAll() {
+        quiet()
         typist.finish()
         currentInputConnection?.performContextMenuAction(android.R.id.selectAll)
     }
@@ -349,6 +366,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         val answer = link.asked?.answer?.takeIf { it.isNotEmpty() } ?: return
         // In a terminal, each line of it would run.
         if (state.field.raw || state.field.password) return
+        quiet()
         typist.finish()
         editor.commit(answer)
         link.forget()
@@ -363,10 +381,50 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
     }
 
     override fun dictate() {
-        // Superwhisper types at the cursor, so the word in progress has to be settled first.
+        if (dictation.phase != Dictation.Phase.Idle) return dictation.stop()
+        // The words go in at the cursor, so the word in progress has to be settled first.
         typist.finish()
         refreshSuggestions()
-        Superwhisper.toggle(this)
+        val before = editor.textBefore(1)
+        val info = currentInputEditorInfo
+        spoken = Spoken(
+            space = before.isNotEmpty() && !before.last().isWhitespace() && before.last() !in "([{\"'",
+            capital = settings.autoCapitals && !state.field.raw && info != null && info.inputType != 0 &&
+                (currentInputConnection?.getCursorCapsMode(info.inputType) ?: 0) != 0,
+            // A terminal would take half-heard words as typed, so they only go in once they're final.
+            live = !state.field.raw,
+        )
+        if (!dictation.start()) askForMicrophone()
+    }
+
+    /** The microphone permission can only be asked for from an activity. */
+    private fun askForMicrophone() {
+        // From a field in another app, the user goes back to it once the microphone is allowed.
+        val elsewhere = currentInputEditorInfo?.packageName != packageName
+        val intent = Intent(this, MainActivity::class.java).putExtra(MainActivity.ASK_MICROPHONE, true).putExtra(MainActivity.GO_BACK, elsewhere)
+        runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        requestHideSelf(0)
+    }
+
+    /** Dictated words: shown underlined while they're spoken, typed when they're final. */
+    private fun heard(text: String, done: Boolean) {
+        val connection = currentInputConnection ?: return
+        val words = (if (spoken.space) " " else "") + if (spoken.capital) text.replaceFirstChar { it.titlecase() } else text
+        when {
+            done -> {
+                connection.commitText(words, 1)
+                refreshCapitals()
+            }
+            spoken.live -> connection.setComposingText(words, 1)
+        }
+    }
+
+    /** Stops dictating, leaving in the field what was heard so far. Typing while the mic is on means the user is done talking. */
+    private fun quiet() {
+        dictation.dismissProblem()
+        if (dictation.phase == Dictation.Phase.Idle) return
+        dictation.stop(keep = false)
+        if (spoken.live) currentInputConnection?.finishComposingText()
     }
 
     override fun hide() = requestHideSelf(0)
@@ -377,6 +435,8 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         requestHideSelf(0)
     }
+
+    private data class Spoken(val space: Boolean = false, val capital: Boolean = false, val live: Boolean = true)
 
     companion object {
         private const val DOUBLE_TAP = 350L
