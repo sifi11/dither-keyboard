@@ -6,6 +6,8 @@
         <!-- Selected text can be handed to Dither Launcher when it is installed. -->
         <package android:name="dev.sifi11.ditherlauncher" />
         <package android:name="dev.sifi11.ditherlauncher.debug" />
+        <!-- The mic button hands dictation to Superwhisper when it is installed. -->
+        <package android:name="com.superultra.superwhisper" />
     </queries>
 
     <application

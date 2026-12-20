@@ -7,7 +7,7 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 /**
- * The keyboard's icons, on the same 12×12 pixel grid as Dither Launcher's; Agent, Send and Keyboard are its own.
+ * The keyboard's icons, on the same 12×12 pixel grid as Dither Launcher's; Agent, Send, Keyboard and Mic are its own.
  * Each `#` is one cell. Material's core set covers the rest.
  */
 object Glyphs {
@@ -287,6 +287,21 @@ object Glyphs {
         "............",
         "############",
         "............",
+    )
+    val Mic = pixels(
+        "mic",
+        "....####....",
+        "...##..##...",
+        "...##..##...",
+        "...######...",
+        "...######...",
+        ".#.######.#.",
+        ".#..####..#.",
+        ".##......##.",
+        "..########..",
+        ".....##.....",
+        ".....##.....",
+        "...######...",
     )
     val Switch = pixels(
         "switch",

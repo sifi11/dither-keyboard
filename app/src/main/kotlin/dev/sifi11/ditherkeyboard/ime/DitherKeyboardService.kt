@@ -362,6 +362,13 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         requestHideSelf(0)
     }
 
+    override fun dictate() {
+        // Superwhisper types at the cursor, so the word in progress has to be settled first.
+        typist.finish()
+        refreshSuggestions()
+        Superwhisper.toggle(this)
+    }
+
     override fun hide() = requestHideSelf(0)
 
     override fun switchKeyboard() { switchToNextInputMethod(false) }

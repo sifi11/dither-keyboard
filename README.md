@@ -26,6 +26,7 @@
 | **Ask Dither** | Select text and tap **Ask Dither** to start a task with it. You stay where you are: the strip shows the agent working, then **Insert** types its answer over the selection. Tap *Working…* to open the task in the launcher instead. |
 | **Updates** | *Settings → Updates* checks for a new version, downloads it and installs it. Dither Launcher does the work, so the keyboard still has no internet access. Without the launcher, it opens the latest release in your browser. |
 | **Quick hands** | Hold a key for accents, symbols and digits. Drag the space bar to move the cursor. Double-tap Shift for caps lock. Two spaces make a full stop. |
+| **Dictation** | Turn on *Settings → Dictate with Superwhisper* and a mic takes the hide button's place. [Superwhisper](https://superwhisper.com) does the recording and types the words, so the keyboard still has no microphone or internet access. What you say is handled under Superwhisper's own privacy terms. Password fields keep the hide button. |
 | **Layouts** | QWERTY, QWERTZ and AZERTY, an optional number row, and three key heights. |
 
 ## Install
@@ -66,7 +67,7 @@ Release builds are signed the way the launcher's are: set `DITHER_KEYSTORE` (a P
 ## Limits
 
 - Suggestions and autocorrect are English only, whichever layout you pick. Turn them off to type other languages.
-- No swipe typing, voice input, clipboard history or one-handed mode.
+- No swipe typing, voice input of its own, clipboard history or one-handed mode.
 - Matching the launcher's look, answers in the strip, and in-app updates need Dither Launcher 0.10.0 or newer.
 
 ## Licence

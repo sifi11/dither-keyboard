@@ -94,6 +94,8 @@ interface KeyboardActions {
     fun insertAnswer()
     /** Shows the task the keyboard started, in the launcher. */
     fun openTask()
+    /** Starts or stops dictating with Superwhisper, which types the words itself. */
+    fun dictate()
     fun hide()
     fun switchKeyboard()
     fun openSettings()

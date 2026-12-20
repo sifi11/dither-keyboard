@@ -40,6 +40,9 @@ class Settings(context: Context) {
     /** Show the letter above the finger. */
     var previews by bool("previews", true)
 
+    /** A mic that starts Superwhisper takes the place of the hide button. */
+    var superwhisper by bool("superwhisper", false)
+
     var suggestions by bool("suggestions", true)
     var autocorrect by bool("autocorrect", true)
     var autoCapitals by bool("autoCapitals", true)

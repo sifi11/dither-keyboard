@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -19,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,13 +41,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import design.dither.components.CircleButtonFrame
 import design.dither.components.CircleIconButton
 import design.dither.components.CircleSize
+import design.dither.components.CircleStyle
 import design.dither.components.Hairline
 import design.dither.components.PillButton
 import design.dither.components.PillStyle
 import design.dither.components.tappable
 import design.dither.dither.ditherScrollEdges
+import design.dither.dither.ditherTexture
 import design.dither.theme.Dither
 import design.dither.theme.DitherTheme
 import design.dither.theme.Radius
@@ -73,7 +78,7 @@ fun Keyboard(state: KeyboardState, settings: Settings, link: LauncherLink, actio
         SideEffect { onDark(dark) }
         Box(Modifier.fillMaxWidth().background(Dither.colors.bg), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().navigationBarsPadding().padding(bottom = bottomGap)) {
-                Strip(state, link, actions)
+                Strip(state, settings, link, actions)
                 val terminal = when (settings.terminalRowValue) {
                     TerminalRow.Auto -> state.field.raw && !state.field.launcher
                     TerminalRow.Always -> true
@@ -98,7 +103,7 @@ fun Keyboard(state: KeyboardState, settings: Settings, link: LauncherLink, actio
 
 /** Suggestions while a word is being typed, tools otherwise. */
 @Composable
-private fun Strip(state: KeyboardState, link: LauncherLink, actions: KeyboardActions) {
+private fun Strip(state: KeyboardState, settings: Settings, link: LauncherLink, actions: KeyboardActions) {
     val colors = Dither.colors
     Row(Modifier.fillMaxWidth().height(stripHeight).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         val words = state.suggestions
@@ -140,7 +145,19 @@ private fun Strip(state: KeyboardState, link: LauncherLink, actions: KeyboardAct
             }
             Spacer(Modifier.width(4.dp))
         }
-        Tool(Glyphs.Hide, "Hide keyboard", actions::hide)
+        // Passwords aren't for saying out loud.
+        if (settings.superwhisper && !state.field.password) Mic(actions::dictate) else Tool(Glyphs.Hide, "Hide keyboard", actions::hide)
+    }
+}
+
+/** The dictation button: a pixel mic on a disc of accent dither, faint enough to read the mic over. */
+@Composable
+private fun Mic(onClick: () -> Unit) {
+    val colors = Dither.colors
+    CircleButtonFrame("Dictate with Superwhisper", onClick, CircleSize.S.diameter, style = CircleStyle.Tonal) {
+        Box(Modifier.fillMaxSize().ditherTexture(colors.accent.copy(alpha = 0.3f), 0.3f * Dither.intensity), contentAlignment = Alignment.Center) {
+            Icon(Glyphs.Mic, null, Modifier.size(CircleSize.S.icon), tint = colors.text)
+        }
     }
 }
 
