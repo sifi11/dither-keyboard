@@ -46,9 +46,11 @@ object Layouts {
         'a' to "àáâäæãåā", 'c' to "çćč", 'e' to "éèêëēę", 'i' to "íìîïī", 'l' to "ł", 'n' to "ñń",
         'o' to "óòôöõøœō", 's' to "ßśš", 'u' to "úùûüū", 'y' to "ýÿ", 'z' to "žźż",
     )
+    /** Mostly FUTO Keyboard's: its symbol pages spell out "#", "-", "+", "•", "π", "¶", "^" and "°". */
     private val symbolAlternates = mapOf(
-        "$" to "€£¥₹¢", "-" to "–—·", "\"" to "“”„«»", "'" to "‘’‚‹›", "?" to "¿", "!" to "¡", "(" to "[{<", ")" to "]}>",
-        "/" to "\\", "*" to "•★†", "+" to "±", "=" to "≠≈∞", "%" to "‰", "0" to "°", "1" to "¹½⅓¼", "2" to "²⅔", "3" to "³¾", "." to "…",
+        "$" to "€£¥₹¢", "#" to "№", "-" to "_–—⁻₋·", "+" to "⁺₊±", "•" to "♪♥♠♦♣", "π" to "ΠμΩ", "¶" to "§", "^" to "↑↓←→", "°" to "′″",
+        "\"" to "“”„«»", "'" to "‘’‚‹›", "?" to "¿", "!" to "¡", "(" to "[{<", ")" to "]}>",
+        "/" to "\\", "*" to "•★†", "=" to "≠≈∞", "%" to "‰", "0" to "°", "1" to "¹½⅓¼", "2" to "²⅔", "3" to "³¾", "." to "…",
     )
 
     private fun text(s: String, weight: Float = 1f) =
@@ -69,6 +71,8 @@ object Layouts {
     )
     private val numbers = "1234567890".map { text(it.toString()) }
 
+    private fun texts(keys: String) = keys.split(" ").map { text(it) }
+
     /** [comma] is the key left of the space bar: "@" in email fields, "/" in addresses. */
     fun rows(page: Page, arrangement: Arrangement = Arrangement.QWERTY, numberRow: Boolean = false, comma: String = ","): List<List<Key>> = when (page) {
         Page.Letters -> {
@@ -81,17 +85,27 @@ object Layouts {
                 bottomRow("?123", Page.Symbols, comma),
             )
         }
-        Page.Symbols -> listOf(
+        // The two symbol pages follow FUTO Keyboard's (futo-keyboard-layouts, Special/symbols.yaml and
+        // symbols_shift.yaml). With the number row on, the digits stay on top and brackets fill the row below.
+        Page.Symbols -> listOfNotNull(
             numbers,
-            "@#$%&-+()".map { text(it.toString()) },
-            listOf(Key(Action.Show(Page.MoreSymbols), "=\\<", 1.5f)) + "*\"':;!?".map { text(it.toString()) } + delete,
-            bottomRow("ABC", Page.Letters, comma),
+            texts("% \\ | = [ ] < > { }").takeIf { numberRow },
+            texts("@ # $ _ % & - + ( )"),
+            listOf(Key(Action.Show(Page.MoreSymbols), "=\\<", 1.5f)) + texts("* \" ' : ; ! ?") + delete,
+            listOf(
+                Key(Action.Show(Page.Letters), "ABC", 1.5f), text(","), Key(Action.Show(Page.Emoji), "Emoji"),
+                Key(Action.Space, "Space", 3f), text("/"), text("."), enter,
+            ),
         )
-        Page.MoreSymbols -> listOf(
-            "~`|•√π÷×¶∆".map { text(it.toString()) },
-            "£¥€¢^°={}".map { text(it.toString()) },
-            listOf(Key(Action.Show(Page.Symbols), "?123", 1.5f)) + "\\©®™✓[]".map { text(it.toString()) } + delete,
-            bottomRow("ABC", Page.Letters, comma),
+        Page.MoreSymbols -> listOfNotNull(
+            numbers.takeIf { numberRow },
+            texts("~ ` | • √ π ÷ × ¶ ∆"),
+            texts("£ ¢ € ¥ ^ ° = { }"),
+            listOf(Key(Action.Show(Page.Symbols), "?123", 1.5f)) + texts("\\ © ® ™ ℅ [ ]") + delete,
+            listOf(
+                Key(Action.Show(Page.Letters), "ABC", 1.5f), text(","), text("<"),
+                Key(Action.Space, "Space", 3f), text(">"), text("."), enter,
+            ),
         )
         Page.Number -> listOf(
             listOf("1", "2", "3", "-").map { text(it) },

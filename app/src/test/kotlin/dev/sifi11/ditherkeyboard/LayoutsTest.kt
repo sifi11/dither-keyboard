@@ -32,6 +32,36 @@ class LayoutsTest {
         }
     }
 
+    @Test fun symbolPagesMatchFutoKeyboard() {
+        fun labels(page: Page, numbers: Boolean) = Layouts.rows(page, numberRow = numbers).map { row -> row.joinToString(" ") { it.label } }
+        assertEquals(
+            listOf(
+                "1 2 3 4 5 6 7 8 9 0",
+                "@ # $ _ % & - + ( )",
+                "=\\< * \" ' : ; ! ? Delete",
+                "ABC , Emoji Space / . Enter",
+            ),
+            labels(Page.Symbols, false),
+        )
+        assertEquals("% \\ | = [ ] < > { }", labels(Page.Symbols, true)[1])
+        assertEquals(
+            listOf(
+                "~ ` | • √ π ÷ × ¶ ∆",
+                "£ ¢ € ¥ ^ ° = { }",
+                "?123 \\ © ® ™ ℅ [ ] Delete",
+                "ABC , < Space > . Enter",
+            ),
+            labels(Page.MoreSymbols, false),
+        )
+        assertEquals("1 2 3 4 5 6 7 8 9 0", labels(Page.MoreSymbols, true)[0])
+    }
+
+    @Test fun pagesHaveTheRowsTheKeyboardIsSizedFor() {
+        for (page in listOf(Page.Letters, Page.Symbols, Page.MoreSymbols)) for (numbers in listOf(false, true)) {
+            assertEquals("$page $numbers", if (numbers) 5 else 4, Layouts.rows(page, numberRow = numbers).size)
+        }
+    }
+
     @Test fun touchesBesideAShortRowGoToItsEndKeys() {
         val placed = Geometry.place(Layouts.rows(Page.Letters), 1000f, 100f)
         assertEquals("a", placed[Geometry.at(placed, 2f, 150f)].key.label)
