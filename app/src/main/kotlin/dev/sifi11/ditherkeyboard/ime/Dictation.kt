@@ -128,8 +128,8 @@ class Dictation(private val context: Context, private val onWords: (text: String
             if (!current()) return
             val language = error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
             if (onDevice && language && heard.isEmpty()) {
-                // The phone's recognizer hasn't got this language; fetch it for next time and use the system one now.
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { from.triggerModelDownload(intent()) }
+                // The phone's recognizer hasn't got this language, so use the system one. Asking it to download
+                // the language here would put Android's download dialog over the app being typed in.
                 skipOnDevice = true
                 end(type = false)
                 start()
