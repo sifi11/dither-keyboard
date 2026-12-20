@@ -1,0 +1,87 @@
+package dev.sifi11.ditherkeyboard
+
+import android.net.Uri
+import android.os.Bundle
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import design.dither.theme.DitherPalette
+import design.dither.theme.ThemeMode
+import dev.sifi11.ditherkeyboard.launcher.Look
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** The link with the real Dither Launcher. Skipped unless a launcher that has one is installed. */
+@RunWith(AndroidJUnit4::class)
+class LauncherTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val device = UiDevice.getInstance(instrumentation)
+    private val app = instrumentation.targetContext
+    private val settings get() = DitherKeyboardApp.instance.settings
+    private val link get() = DitherKeyboardApp.instance.link
+
+    @Before fun connect() {
+        assumeTrue("No launcher with a link", app.packageManager.resolveContentProvider("$LAUNCHER.link", 0) != null)
+        set {
+            settings.matchLauncher = true
+            link.candidates = listOf(LAUNCHER)
+            link.refresh()
+        }
+        waitFor("the link") { link.linked }
+    }
+
+    @After fun disconnect() = set {
+        link.candidates = emptyList()
+        link.refresh()
+        settings.launcherLook = null
+    }
+
+    @Test fun sharesOneLook() {
+        // Changed in the launcher, and only announced to the keyboard.
+        call("theme", extras = Bundle().apply { putString("palette", "PLUM"); putString("mode", "SOFT"); putFloat("dither", 0.5f) })
+        waitFor("the launcher's change") { settings.look == Look(DitherPalette.PLUM, ThemeMode.SOFT, 0.5f) }
+        // Changed in the keyboard.
+        set { link.push(Look(DitherPalette.HARBOR, ThemeMode.DARK, 1f)) }
+        waitFor("the launcher to change") { call("state")?.getString("palette") == "HARBOR" }
+        assertEquals("DARK", call("state")?.getString("mode"))
+    }
+
+    @Test fun onlyTheChosenKeyboardReachesTasks() {
+        val ime = "${app.packageName}/dev.sifi11.ditherkeyboard.ime.DitherKeyboardService"
+        device.executeShellCommand("ime enable $ime")
+        device.executeShellCommand("ime set $ime")
+        waitFor("the launcher to answer") { call("run", "nothing")?.getString("state") == "gone" }
+        device.executeShellCommand("ime disable $ime")
+        try {
+            waitFor("the launcher to refuse") { call("run", "nothing") == null }
+            assertNull(call("ask", "hello"))
+            assertNotNull(call("state"))
+        } finally {
+            device.executeShellCommand("ime enable $ime")
+            device.executeShellCommand("ime set $ime")
+        }
+    }
+
+    private fun call(method: String, arg: String? = null, extras: Bundle? = null): Bundle? =
+        app.contentResolver.call(Uri.parse("content://$LAUNCHER.link"), method, arg, extras)
+
+    private fun set(change: () -> Unit) = instrumentation.runOnMainSync(change)
+
+    private fun waitFor(what: String, met: () -> Boolean) {
+        val end = System.currentTimeMillis() + 15_000
+        while (!met()) {
+            if (System.currentTimeMillis() > end) throw AssertionError("Waited too long for $what; the look is ${settings.look}")
+            Thread.sleep(50)
+        }
+    }
+
+    private companion object {
+        const val LAUNCHER = "dev.sifi11.ditherlauncher.debug"
+    }
+}
