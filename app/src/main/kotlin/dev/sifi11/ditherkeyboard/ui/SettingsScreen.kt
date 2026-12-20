@@ -54,6 +54,7 @@ import dev.sifi11.ditherkeyboard.data.TerminalRow
 import dev.sifi11.ditherkeyboard.keys.Arrangement as Letters
 import dev.sifi11.ditherkeyboard.launcher.LauncherLink
 import dev.sifi11.ditherkeyboard.launcher.Look
+import dev.sifi11.ditherkeyboard.launcher.Update
 
 private val modes = listOf("Auto" to ThemeMode.SYSTEM, "Light" to ThemeMode.LIGHT, "Soft" to ThemeMode.SOFT, "White" to ThemeMode.WHITE, "Dark" to ThemeMode.DARK, "Black" to ThemeMode.BLACK)
 private val heights = listOf("Short" to 48f, "Normal" to 54f, "Tall" to 60f)
@@ -121,13 +122,48 @@ fun SettingsScreen(s: Settings, link: LauncherLink, setup: Setup) {
                 ListRow("Forget what it learned", supporting = "${s.list(s.kept).size} kept words and recent emoji", onClick = { s.kept = ""; s.recentEmoji = "" })
             }
 
+            item { SectionHeader("Updates") }
+            item { UpdateRow(link) }
+
             item { SectionHeader("About") }
             item {
-                ListRow("Dither Keyboard ${BuildConfig.VERSION_NAME}", supporting = "Built with the Dither design system", onClick = {
+                ListRow("Dither Keyboard", supporting = "Built with the Dither design system", onClick = {
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/sifi11/dither-keyboard"))) }
                 })
             }
         }
+    }
+}
+
+/** The launcher fetches and installs updates. Without it, the browser shows the latest release. */
+@Composable
+private fun UpdateRow(link: LauncherLink) {
+    val context = LocalContext.current
+    val u = link.update
+    fun open(intent: Intent?) { intent?.let { runCatching { context.startActivity(it) } } }
+    ListRow("Dither Keyboard ${BuildConfig.VERSION_NAME}", supporting = when (u?.state) {
+        null -> if (link.launcher == null) "Dither Launcher can update this for you" else "Needs a newer Dither Launcher"
+        Update.State.Idle -> "Dither Launcher checks, so this needs no internet"
+        Update.State.Checking -> "Checking…"
+        Update.State.Current -> "You're up to date"
+        Update.State.Available -> "${u.version} is available"
+        Update.State.Downloading -> "Downloading ${u.version}…"
+        Update.State.Ready -> "Ready to install"
+        Update.State.Installing -> "Installing…"
+        Update.State.Failed -> "Something went wrong"
+    })
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        when (u?.state) {
+            null -> PillButton("See the latest release", { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/sifi11/dither-keyboard/releases/latest"))) }, compact = true)
+            Update.State.Idle, Update.State.Current -> PillButton("Check for updates", link::checkForUpdate, compact = true)
+            Update.State.Checking -> PillButton("Checking…", {}, compact = true, enabled = false)
+            Update.State.Available -> PillButton("Download ${u.version}" + if (u.size > 0) " (%.1f MB)".format(u.size / 1048576.0) else "", link::downloadUpdate, compact = true)
+            Update.State.Downloading -> PillButton("Downloading ${(u.fraction * 100).toInt()}%", {}, compact = true, enabled = false)
+            Update.State.Ready -> PillButton("Install", { open(link.installUpdate()) }, compact = true)
+            Update.State.Installing -> PillButton("Installing…", {}, compact = true, enabled = false)
+            Update.State.Failed -> PillButton("Try again", link::checkForUpdate, compact = true)
+        }
+        if (u?.state == Update.State.Failed && u.message.isNotEmpty()) Text(u.message, style = Dither.type.small, color = Dither.colors.textSecondary)
     }
 }
 

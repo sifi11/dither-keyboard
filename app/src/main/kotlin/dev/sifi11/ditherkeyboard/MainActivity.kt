@@ -28,6 +28,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        DitherKeyboardApp.instance.link.run {
+            showsUpdate = true
+            refresh()
+        }
+    }
+
+    override fun onStop() {
+        DitherKeyboardApp.instance.link.showsUpdate = false
+        super.onStop()
+    }
+
     // Coming back from Android's settings, and from the keyboard picker, which only takes the focus.
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)

@@ -23,6 +23,19 @@ data class Asked(val id: String?, val state: State = State.Working, val answer: 
     enum class State { Working, Done, Failed }
 }
 
+/** How far the launcher is with updating this keyboard. */
+data class Update(val state: State, val version: String = "", val fraction: Float = 0f, val size: Long = 0, val message: String = "") {
+    enum class State { Idle, Checking, Current, Available, Downloading, Ready, Installing, Failed }
+
+    companion object {
+        /** Null for a state this version doesn't know. */
+        fun of(state: String?, version: String?, fraction: Float, size: Long, message: String?): Update? {
+            val s = State.entries.firstOrNull { it.name.equals(state, ignoreCase = true) } ?: return null
+            return Update(s, version.orEmpty(), fraction.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f, size, message.orEmpty())
+        }
+    }
+}
+
 /**
  * The connection to Dither Launcher: a content provider in the launcher, at `<its package>.link`.
  * It takes these calls, and announces changes on its URI:
@@ -31,6 +44,8 @@ data class Asked(val id: String?, val state: State = State.Working, val answer: 
  * - `theme`, with the same three: changes the launcher's look, and answers like `state`.
  * - `ask`, with text: starts a task with the launcher's agent, and answers with its `run` id.
  * - `run`, with that id: its `state` (`working`, `done` or `failed`) and, when done, its `answer`.
+ * - `update`, with `check`, `download` or nothing: does that for this keyboard's own update, and answers
+ *   with how far it is, as in [Update]. The launcher does it because the keyboard has no internet access.
  *
  * Nothing typed goes over it, except text the user selects and asks about.
  * Used from the main thread; the calls themselves happen off it.
@@ -44,6 +59,10 @@ class LauncherLink(private val context: Context, private val settings: Settings,
     /** The installed launcher is new enough to have a link. */
     var linked by mutableStateOf(false); private set
     var asked by mutableStateOf<Asked?>(null); private set
+    /** Null when the launcher can't update the keyboard, or hasn't said yet. */
+    var update by mutableStateOf<Update?>(null); private set
+    /** Whether [update] is on screen, and worth asking about. */
+    var showsUpdate = false
 
     // One at a time, so changes arrive in the order they were made.
     private val calls = Dispatchers.IO.limitedParallelism(1)
@@ -75,6 +94,7 @@ class LauncherLink(private val context: Context, private val settings: Settings,
         if (target == null) {
             linked = false
             asked = null
+            update = null
             settings.launcherLook = null
             return
         }
@@ -83,6 +103,7 @@ class LauncherLink(private val context: Context, private val settings: Settings,
         linked = state != null
         // A change still on its way to the launcher is newer than this.
         if (state != null && pushes == 0) settings.launcherLook = look(state)
+        if (showsUpdate) update = update(call(target, "update"))
         val task = asked ?: return
         if (task.id == null || task.state != Asked.State.Working) return
         val run = call(target, "run", task.id) ?: return
@@ -114,6 +135,18 @@ class LauncherLink(private val context: Context, private val settings: Settings,
         }
     }
 
+    /** Looks for a newer version of this keyboard. */
+    fun checkForUpdate() = updating("check")
+    fun downloadUpdate() = updating("download")
+
+    private fun updating(action: String) {
+        val target = launcher ?: return
+        scope.launch { update = update(call(target, "update", action)) }
+    }
+
+    /** What opens the launcher to install the downloaded update. Android's questions appear over its screen. */
+    fun installUpdate(): Intent? = open("keyboard-update")
+
     /** Starts a task with [text]. [otherwise] runs if the launcher didn't take it. */
     fun ask(text: String, otherwise: () -> Unit) {
         val target = launcher
@@ -134,8 +167,10 @@ class LauncherLink(private val context: Context, private val settings: Settings,
     fun forget() { asked = null }
 
     /** What opens [task] in the launcher, or the launcher itself if it has no id yet. */
-    fun open(task: Asked): Intent? = launcher?.let { target ->
-        context.packageManager.getLaunchIntentForPackage(target)?.apply { task.id?.let { putExtra("route", "run:$it") } }
+    fun open(task: Asked): Intent? = open(task.id?.let { "run:$it" })
+
+    private fun open(route: String?): Intent? = launcher?.let { target ->
+        context.packageManager.getLaunchIntentForPackage(target)?.apply { route?.let { putExtra("route", it) } }
     }
 
     private fun find() = candidates.firstOrNull { runCatching { context.packageManager.getPackageInfo(it, 0) }.isSuccess }
@@ -155,6 +190,10 @@ class LauncherLink(private val context: Context, private val settings: Settings,
             Log.w("DitherLink", "The launcher didn't answer $method", e)
             null
         }
+    }
+
+    private fun update(from: Bundle?) = from?.let {
+        Update.of(it.getString("state"), it.getString("version"), it.getFloat("fraction"), it.getLong("size"), it.getString("message"))
     }
 
     private fun look(from: Bundle) = Look.of(from.getString("palette"), from.getString("mode"), from.getFloat("dither", 1f))

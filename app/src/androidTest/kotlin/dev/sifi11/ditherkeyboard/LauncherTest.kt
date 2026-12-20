@@ -8,6 +8,7 @@ import androidx.test.uiautomator.UiDevice
 import design.dither.theme.DitherPalette
 import design.dither.theme.ThemeMode
 import dev.sifi11.ditherkeyboard.launcher.Look
+import dev.sifi11.ditherkeyboard.launcher.Update
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -37,6 +38,7 @@ class LauncherTest {
     }
 
     @After fun disconnect() = set {
+        link.showsUpdate = false
         link.candidates = emptyList()
         link.refresh()
         settings.launcherLook = null
@@ -50,6 +52,18 @@ class LauncherTest {
         set { link.push(Look(DitherPalette.HARBOR, ThemeMode.DARK, 1f)) }
         waitFor("the launcher to change") { call("state")?.getString("palette") == "HARBOR" }
         assertEquals("DARK", call("state")?.getString("mode"))
+    }
+
+    @Test fun asksTheLauncherForUpdates() {
+        set {
+            link.showsUpdate = true
+            link.refresh()
+        }
+        waitFor("the launcher to know about updates") { link.update != null }
+        set { link.checkForUpdate() }
+        // GitHub may refuse a busy test machine, and that has to reach the keyboard too.
+        waitFor("an answer from GitHub") { link.update?.state in setOf(Update.State.Current, Update.State.Available, Update.State.Failed) }
+        android.util.Log.i("DitherLink", "Update check: ${link.update}")
     }
 
     @Test fun onlyTheChosenKeyboardReachesTasks() {
@@ -74,7 +88,7 @@ class LauncherTest {
     private fun set(change: () -> Unit) = instrumentation.runOnMainSync(change)
 
     private fun waitFor(what: String, met: () -> Boolean) {
-        val end = System.currentTimeMillis() + 15_000
+        val end = System.currentTimeMillis() + 40_000
         while (!met()) {
             if (System.currentTimeMillis() > end) throw AssertionError("Waited too long for $what; the look is ${settings.look}")
             Thread.sleep(50)

@@ -43,11 +43,9 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-      # Its keyboard-link branch until that is merged, then main.
       - name: Build Dither Launcher to test the link with
         run: |
-          repo=https://github.com/sifi11/dither-launcher
-          git clone --depth 1 --branch keyboard-link $repo "$RUNNER_TEMP/launcher" || git clone --depth 1 $repo "$RUNNER_TEMP/launcher"
+          git clone --depth 1 https://github.com/sifi11/dither-launcher "$RUNNER_TEMP/launcher"
           cd "$RUNNER_TEMP/launcher"
           ./gradlew --no-daemon :app:assembleDebug
           cp app/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/launcher.apk"
