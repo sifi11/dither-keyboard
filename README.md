@@ -18,7 +18,7 @@
 
 | | |
 |---|---|
-| **Private** | The app asks for no Android permissions, including internet, so it can't send what you type anywhere. CI fails if one is added to its manifest. It stores only its settings, recent emoji, and words you put back after a correction. *Forget what it learned* clears the last two. |
+| **Private** | The app has no internet access, so it can't send what you type anywhere. The only Android permission it asks for is the microphone, for voice typing, and only once you turn that on. CI fails if any other permission is added to its manifest. It stores only its settings, recent emoji, and words you put back after a correction. *Forget what it learned* clears the last two. |
 | **Dither** | The launcher's six palettes and modes (auto, light, soft, white, dark, black). Keys square off under your finger and dissolve in 8×8 Bayer order when you let go. Icons sit on the launcher's 12×12 pixel grid. |
 | **Suggestions** | Completions and autocorrect from 60,000 English words, worked out on the phone. Backspace right after a correction takes it back, and that word is left alone from then on. Off in password, email, address and terminal fields. |
 | **Terminal row** | Esc, Tab, Ctrl, Alt and repeating arrows. It shows by itself in terminals, except in Dither Launcher, whose terminal has its own. Or set it to always or never. |
@@ -26,7 +26,7 @@
 | **Ask Dither** | Select text and tap **Ask Dither** to start a task with it. You stay where you are: the strip shows the agent working, then **Insert** types its answer over the selection. Tap *Working…* to open the task in the launcher instead. |
 | **Updates** | *Settings → Updates* checks for a new version, downloads it and installs it. Dither Launcher does the work, so the keyboard still has no internet access. Without the launcher, it opens the latest release in your browser. |
 | **Quick hands** | Hold a key for accents, symbols and digits. Drag the space bar to move the cursor. Double-tap Shift for caps lock. Two spaces make a full stop. |
-| **Dictation** | Turn on *Settings → Dictate with Superwhisper* and a mic takes the hide button's place. [Superwhisper](https://superwhisper.com) does the recording and types the words, so the keyboard still has no microphone or internet access. What you say is handled under Superwhisper's own privacy terms. Password fields keep the hide button. |
+| **Voice typing** | Turn on *Settings → Voice typing* and a mic takes the hide button's place. Tap it and talk: the words show in the field as you say them, and tapping the mic again or typing a key finishes. It uses Android's own speech recognition, so no other app is needed. It picks the recognizer that runs on the phone where there is one, and asks any other to work offline; what you say goes to that speech service, never through the keyboard to the internet. Password fields keep the hide button. |
 | **Layouts** | QWERTY, QWERTZ and AZERTY, an optional number row, and three key heights. |
 
 ## Install
@@ -67,7 +67,8 @@ Release builds are signed the way the launcher's are: set `DITHER_KEYSTORE` (a P
 ## Limits
 
 - Suggestions and autocorrect are English only, whichever layout you pick. Turn them off to type other languages.
-- No swipe typing, voice input of its own, clipboard history or one-handed mode.
+- No swipe typing, clipboard history or one-handed mode.
+- Voice typing needs a speech recognizer on the phone, such as the Google app or Android System Intelligence, which most phones have. Its languages are the recognizer's.
 - Matching the launcher's look, answers in the strip, and in-app updates need Dither Launcher 0.10.0 or newer.
 
 ## Licence

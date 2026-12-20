@@ -51,7 +51,7 @@ import design.dither.theme.label
 import dev.sifi11.ditherkeyboard.BuildConfig
 import dev.sifi11.ditherkeyboard.data.Settings
 import dev.sifi11.ditherkeyboard.data.TerminalRow
-import dev.sifi11.ditherkeyboard.ime.Superwhisper
+import dev.sifi11.ditherkeyboard.ime.Dictation
 import dev.sifi11.ditherkeyboard.keys.Arrangement as Letters
 import dev.sifi11.ditherkeyboard.launcher.LauncherLink
 import dev.sifi11.ditherkeyboard.launcher.Look
@@ -64,7 +64,7 @@ private val heights = listOf("Short" to 48f, "Normal" to 54f, "Tall" to 60f)
 enum class Setup { Off, Enabled, Chosen }
 
 @Composable
-fun SettingsScreen(s: Settings, link: LauncherLink, setup: Setup) {
+fun SettingsScreen(s: Settings, link: LauncherLink, setup: Setup, microphone: Boolean, askMicrophone: () -> Unit) {
     val context = LocalContext.current
     val colors = Dither.colors
     val list = rememberLazyListState()
@@ -120,11 +120,19 @@ fun SettingsScreen(s: Settings, link: LauncherLink, setup: Setup) {
             item { Toggle("Capital letters", "At the start of a sentence", s.autoCapitals) { s.autoCapitals = it } }
             item { Toggle("Full stop with two spaces", null, s.autoPeriod) { s.autoPeriod = it } }
             item {
+                val recognizer = remember { Dictation.available(context) }
                 Toggle(
-                    "Dictate with Superwhisper",
-                    if (Superwhisper.installed(context)) "A mic replaces the hide button" else "A mic replaces the hide button. Superwhisper isn't installed; tap the mic to get it",
-                    s.superwhisper,
-                ) { s.superwhisper = it }
+                    "Voice typing",
+                    when {
+                        !recognizer -> "This phone has no speech recognition"
+                        s.dictation && !microphone -> "Allow the microphone to use the mic button"
+                        else -> "A mic replaces the hide button. Uses Android's speech recognition, on the phone where it can"
+                    },
+                    s.dictation,
+                ) {
+                    s.dictation = it
+                    if (it && !microphone) askMicrophone()
+                }
             }
             if (s.kept.isNotEmpty() || s.recentEmoji.isNotEmpty()) item {
                 ListRow("Forget what it learned", supporting = "${s.list(s.kept).size} kept words and recent emoji", onClick = { s.kept = ""; s.recentEmoji = "" })

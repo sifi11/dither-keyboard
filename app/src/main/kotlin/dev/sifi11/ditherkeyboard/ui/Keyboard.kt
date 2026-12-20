@@ -33,8 +33,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +58,7 @@ import design.dither.theme.DitherTheme
 import design.dither.theme.Radius
 import dev.sifi11.ditherkeyboard.data.Settings
 import dev.sifi11.ditherkeyboard.data.TerminalRow
+import dev.sifi11.ditherkeyboard.ime.Dictation
 import dev.sifi11.ditherkeyboard.ime.KeyboardActions
 import dev.sifi11.ditherkeyboard.ime.KeyboardState
 import dev.sifi11.ditherkeyboard.keys.Action
@@ -64,6 +67,7 @@ import dev.sifi11.ditherkeyboard.keys.Layouts
 import dev.sifi11.ditherkeyboard.keys.Page
 import dev.sifi11.ditherkeyboard.launcher.Asked
 import dev.sifi11.ditherkeyboard.launcher.LauncherLink
+import kotlinx.coroutines.delay
 
 private val stripHeight = 46.dp
 
@@ -72,13 +76,13 @@ private val bottomGap = 16.dp
 
 /** The whole keyboard: the strip, the terminal row when it's wanted, and the keys or the emoji. [onDark] hears whether the theme is dark. */
 @Composable
-fun Keyboard(state: KeyboardState, settings: Settings, link: LauncherLink, actions: KeyboardActions, onDark: (Boolean) -> Unit) {
+fun Keyboard(state: KeyboardState, settings: Settings, link: LauncherLink, dictation: Dictation, actions: KeyboardActions, onDark: (Boolean) -> Unit) {
     DitherTheme(settings.look.palette, settings.look.mode, settings.look.dither) {
         val dark = Dither.colors.isDark
         SideEffect { onDark(dark) }
         Box(Modifier.fillMaxWidth().background(Dither.colors.bg), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().navigationBarsPadding().padding(bottom = bottomGap)) {
-                Strip(state, settings, link, actions)
+                Strip(state, settings, link, dictation, actions)
                 val terminal = when (settings.terminalRowValue) {
                     TerminalRow.Auto -> state.field.raw && !state.field.launcher
                     TerminalRow.Always -> true
@@ -101,11 +105,32 @@ fun Keyboard(state: KeyboardState, settings: Settings, link: LauncherLink, actio
     }
 }
 
-/** Suggestions while a word is being typed, tools otherwise. */
+/** Suggestions while a word is being typed, what dictation is doing while it's on, tools otherwise. */
 @Composable
-private fun Strip(state: KeyboardState, settings: Settings, link: LauncherLink, actions: KeyboardActions) {
+private fun Strip(state: KeyboardState, settings: Settings, link: LauncherLink, dictation: Dictation, actions: KeyboardActions) {
     val colors = Dither.colors
+    // Passwords aren't for saying out loud.
+    val mic = settings.dictation && !state.field.password
+    val listening = dictation.phase != Dictation.Phase.Idle
+    val problem = dictation.problem
+    if (problem != null) LaunchedEffect(problem) {
+        delay(4000)
+        dictation.dismissProblem()
+    }
     Row(Modifier.fillMaxWidth().height(stripHeight).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (mic && (listening || problem != null)) {
+            val text = when {
+                dictation.phase == Dictation.Phase.Listening -> "Listening…"
+                listening -> "Starting…"
+                else -> problem.orEmpty()
+            }
+            Text(
+                text, Modifier.weight(1f).padding(horizontal = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                style = Dither.type.body, color = if (listening) colors.text else colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Mic(listening, actions::dictate)
+            return@Row
+        }
         val words = state.suggestions
         if (words.isNotEmpty()) {
             words.forEachIndexed { i, word ->
@@ -145,18 +170,22 @@ private fun Strip(state: KeyboardState, settings: Settings, link: LauncherLink, 
             }
             Spacer(Modifier.width(4.dp))
         }
-        // Passwords aren't for saying out loud.
-        if (settings.superwhisper && !state.field.password) Mic(actions::dictate) else Tool(Glyphs.Hide, "Hide keyboard", actions::hide)
+        if (mic) Mic(false, actions::dictate) else Tool(Glyphs.Hide, "Hide keyboard", actions::hide)
     }
 }
 
-/** The dictation button: a pixel mic on a disc of accent dither, faint enough to read the mic over. */
+/**
+ * The dictation button: a pixel mic on a disc of accent dither, faint enough to read the mic over.
+ * While [listening] it is a squared-off accent disc, and tapping it finishes.
+ */
 @Composable
-private fun Mic(onClick: () -> Unit) {
+private fun Mic(listening: Boolean, onClick: () -> Unit) {
     val colors = Dither.colors
-    CircleButtonFrame("Dictate with Superwhisper", onClick, CircleSize.S.diameter, style = CircleStyle.Tonal) {
-        Box(Modifier.fillMaxSize().ditherTexture(colors.accent.copy(alpha = 0.3f), 0.3f * Dither.intensity), contentAlignment = Alignment.Center) {
-            Icon(Glyphs.Mic, null, Modifier.size(CircleSize.S.icon), tint = colors.text)
+    val style = if (listening) CircleStyle.Filled else CircleStyle.Tonal
+    CircleButtonFrame(if (listening) "Stop dictating" else "Dictate", onClick, CircleSize.S.diameter, style = style, active = listening) { tint ->
+        val texture = if (listening) Modifier else Modifier.ditherTexture(colors.accent.copy(alpha = 0.3f), 0.3f * Dither.intensity)
+        Box(Modifier.fillMaxSize().then(texture), contentAlignment = Alignment.Center) {
+            Icon(Glyphs.Mic, null, Modifier.size(CircleSize.S.icon), tint = if (listening) tint else colors.text)
         }
     }
 }

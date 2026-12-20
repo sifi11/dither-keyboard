@@ -94,7 +94,7 @@ interface KeyboardActions {
     fun insertAnswer()
     /** Shows the task the keyboard started, in the launcher. */
     fun openTask()
-    /** Starts or stops dictating with Superwhisper, which types the words itself. */
+    /** Starts or stops dictating with Android's speech recognition. */
     fun dictate()
     fun hide()
     fun switchKeyboard()
