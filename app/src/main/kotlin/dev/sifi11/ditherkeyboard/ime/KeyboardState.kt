@@ -75,8 +75,6 @@ class KeyboardState {
     var alt by mutableStateOf(false)
     var selecting by mutableStateOf(false)
     var suggestions by mutableStateOf<List<Suggestion>>(emptyList())
-    /** Dither Launcher's package, when it is installed. */
-    var launcher by mutableStateOf<String?>(null)
     var offersSwitch by mutableStateOf(false)
 }
 
@@ -92,6 +90,10 @@ interface KeyboardActions {
     fun paste()
     fun selectAll()
     fun ask()
+    /** Types the agent's answer, over the selection if there is one. */
+    fun insertAnswer()
+    /** Shows the task the keyboard started, in the launcher. */
+    fun openTask()
     fun hide()
     fun switchKeyboard()
     fun openSettings()

@@ -22,7 +22,8 @@
 | **Dither** | The launcher's six palettes and modes (auto, light, soft, white, dark, black). Keys square off under your finger and dissolve in 8×8 Bayer order when you let go. Icons sit on the launcher's 12×12 pixel grid. |
 | **Suggestions** | Completions and autocorrect from 60,000 English words, worked out on the phone. Backspace right after a correction takes it back, and that word is left alone from then on. Off in password, email, address and terminal fields. |
 | **Terminal row** | Esc, Tab, Ctrl, Alt and repeating arrows. It shows by itself in terminals, except in Dither Launcher, whose terminal has its own. Or set it to always or never. |
-| **Ask Dither** | With Dither Launcher installed, select text and tap **Ask Dither** to start a task with it. |
+| **One look** | With Dither Launcher installed, the keyboard wears its palette, mode and dithering, and follows when they change, even from `dither theme` in Ubuntu. Changing the look here changes the launcher too. Turn off *Match Dither Launcher* to give the keyboard its own. |
+| **Ask Dither** | Select text and tap **Ask Dither** to start a task with it. You stay where you are: the strip shows the agent working, then **Insert** types its answer over the selection. Tap *Working…* to open the task in the launcher instead. |
 | **Quick hands** | Hold a key for accents, symbols and digits. Drag the space bar to move the cursor. Double-tap Shift for caps lock. Two spaces make a full stop. |
 | **Layouts** | QWERTY, QWERTZ and AZERTY, an optional number row, and three key heights. |
 
@@ -37,6 +38,7 @@ Requires Android 10 or newer.
 ```
 app/src/main/kotlin/dev/sifi11/ditherkeyboard/
   keys/     layouts, key geometry and emoji, in plain Kotlin
+  launcher/ the connection to Dither Launcher
   typing/   the word in progress, the dictionary search and autocorrect, in plain Kotlin
   ime/      the input method service, and what each text field asks for
   ui/       the keys, strip, emoji page and settings, in Compose with Dither
@@ -46,6 +48,7 @@ tools/      build-words.py: makes words_en.txt from AOSP's word list
 
 - **Touch**: one gesture handler covers all the keys, so overlapping taps stay in order and a touch between keys goes to the nearest. Each key still has its own label for screen readers.
 - **Autocorrect**: a weighted edit distance. Neighbouring keys, swapped letters, doubled letters and missing apostrophes cost less than unrelated letters. The word list is sorted, so the search reuses work between words that share a beginning and skips runs that can't match.
+- **Dither Launcher**: the two talk through a content provider in the launcher, `dev.sifi11.ditherlauncher.link`, which needs no permission. `LauncherLink.kt` lists its calls. Only the look crosses it, and text you select and ask about. With a launcher too old to have it, the keyboard uses its own look, and *Ask Dither* opens the launcher.
 
 ## Build
 
@@ -63,7 +66,7 @@ Release builds are signed the way the launcher's are: set `DITHER_KEYSTORE` (a P
 
 - Suggestions and autocorrect are English only, whichever layout you pick. Turn them off to type other languages.
 - No swipe typing, voice input, clipboard history or one-handed mode.
-- It has its own theme settings; changing the launcher's look doesn't change the keyboard's.
+- Matching the launcher's look, and answers in the strip, need a Dither Launcher newer than 0.9.0.
 
 ## Licence
 

@@ -52,6 +52,8 @@ import dev.sifi11.ditherkeyboard.BuildConfig
 import dev.sifi11.ditherkeyboard.data.Settings
 import dev.sifi11.ditherkeyboard.data.TerminalRow
 import dev.sifi11.ditherkeyboard.keys.Arrangement as Letters
+import dev.sifi11.ditherkeyboard.launcher.LauncherLink
+import dev.sifi11.ditherkeyboard.launcher.Look
 
 private val modes = listOf("Auto" to ThemeMode.SYSTEM, "Light" to ThemeMode.LIGHT, "Soft" to ThemeMode.SOFT, "White" to ThemeMode.WHITE, "Dark" to ThemeMode.DARK, "Black" to ThemeMode.BLACK)
 private val heights = listOf("Short" to 48f, "Normal" to 54f, "Tall" to 60f)
@@ -60,10 +62,17 @@ private val heights = listOf("Short" to 48f, "Normal" to 54f, "Tall" to 60f)
 enum class Setup { Off, Enabled, Chosen }
 
 @Composable
-fun SettingsScreen(s: Settings, setup: Setup) {
+fun SettingsScreen(s: Settings, link: LauncherLink, setup: Setup) {
     val context = LocalContext.current
     val colors = Dither.colors
     val list = rememberLazyListState()
+    val look = s.look
+    fun wear(new: Look) {
+        if (s.matchLauncher && (link.linked || s.launcherLook != null)) return link.push(new)
+        s.palette = new.palette.name
+        s.mode = new.mode.name
+        s.dither = new.dither
+    }
     Column(Modifier.fillMaxSize().background(colors.bg).imePadding()) {
         ScreenHeader("Keyboard", large = true)
         LazyColumn(Modifier.fillMaxSize().ditherScrollEdges(list), list, contentPadding = PaddingValues(bottom = 48.dp)) {
@@ -86,9 +95,13 @@ fun SettingsScreen(s: Settings, setup: Setup) {
             item { TryIt() }
 
             item { SectionHeader("Look") }
-            item { Chips { DitherPalette.entries.forEach { p -> DitherChip(p.label, s.paletteValue == p, { s.palette = p.name }) } } }
-            item { SegmentedTabs(modes.map { it.first }, modes.indexOfFirst { it.second == s.modeValue }.coerceAtLeast(0), { s.mode = modes[it].second.name }) }
-            item { Toggle("Dithering", "Keys dissolve in Bayer dots", s.dither > 0f) { s.dither = if (it) 1f else 0f } }
+            if (link.launcher != null) item {
+                if (link.linked) Toggle("Match Dither Launcher", "One look for both: a change here or there changes the other", s.matchLauncher) { s.matchLauncher = it }
+                else ListRow("Match Dither Launcher", supporting = "Update Dither Launcher to share one look")
+            }
+            item { Chips { DitherPalette.entries.forEach { p -> DitherChip(p.label, look.palette == p, { wear(look.copy(palette = p)) }) } } }
+            item { SegmentedTabs(modes.map { it.first }, modes.indexOfFirst { it.second == look.mode }.coerceAtLeast(0), { wear(look.copy(mode = modes[it].second)) }) }
+            item { Toggle("Dithering", "Keys dissolve in Bayer dots", look.dither > 0f) { wear(look.copy(dither = if (it) 1f else 0f)) } }
 
             item { SectionHeader("Keys") }
             item { Chips { Letters.entries.forEach { a -> DitherChip(a.label, s.arrangementValue == a, { s.arrangement = a.name }) } } }

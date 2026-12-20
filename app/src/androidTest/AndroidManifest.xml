@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Stands in for Dither Launcher's end of the link. -->
+        <provider android:name="dev.sifi11.ditherkeyboard.FakeLauncher" android:authorities="${applicationId}.link" android:exported="true" />
+    </application>
+</manifest>

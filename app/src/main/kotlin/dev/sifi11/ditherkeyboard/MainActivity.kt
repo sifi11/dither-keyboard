@@ -24,14 +24,17 @@ class MainActivity : ComponentActivity() {
         setup = readSetup()
         val settings = DitherKeyboardApp.instance.settings
         setContent {
-            DitherTheme(settings.paletteValue, settings.modeValue, settings.dither) { SettingsScreen(settings, setup) }
+            DitherTheme(settings.look.palette, settings.look.mode, settings.look.dither) { SettingsScreen(settings, DitherKeyboardApp.instance.link, setup) }
         }
     }
 
     // Coming back from Android's settings, and from the keyboard picker, which only takes the focus.
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) setup = readSetup()
+        if (hasFocus) {
+            setup = readSetup()
+            DitherKeyboardApp.instance.link.refresh()
+        }
     }
 
     private fun readSetup(): Setup {
