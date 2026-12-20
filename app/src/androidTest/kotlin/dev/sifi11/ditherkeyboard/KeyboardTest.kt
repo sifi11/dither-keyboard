@@ -135,13 +135,15 @@ class KeyboardTest {
         connect()
         waitFor("the link") { DitherKeyboardApp.instance.link.linked }
         type("hi")
+        // The strip has its tools back once the word is finished.
+        tap("Space")
         tap("Select all")
         tapText("Ask Dither")
         assertNotNull("not working on it", look(By.text("Working…")))
         assertNotNull("no answer", look(By.text("Insert")))
         shot("answer")
         tapText("Insert")
-        expect("Answer to Hi")
+        expect("Answer to Hi ")
     }
 
     @After fun disconnect() = set {
