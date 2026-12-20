@@ -150,12 +150,12 @@ private fun Strip(state: KeyboardState, settings: Settings, link: LauncherLink, 
     }
 }
 
-/** The dictation button: a disc of accent dither behind a pixel mic. */
+/** The dictation button: a pixel mic on a disc of accent dither, faint enough to read the mic over. */
 @Composable
 private fun Mic(onClick: () -> Unit) {
     val colors = Dither.colors
     CircleButtonFrame("Dictate with Superwhisper", onClick, CircleSize.S.diameter, style = CircleStyle.Tonal) {
-        Box(Modifier.fillMaxSize().ditherTexture(colors.accent, 0.3f * Dither.intensity), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().ditherTexture(colors.accent.copy(alpha = 0.3f), 0.3f * Dither.intensity), contentAlignment = Alignment.Center) {
             Icon(Glyphs.Mic, null, Modifier.size(CircleSize.S.icon), tint = colors.text)
         }
     }
