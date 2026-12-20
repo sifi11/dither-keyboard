@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import design.dither.theme.DitherPalette
 import design.dither.theme.ThemeMode
 import dev.sifi11.ditherkeyboard.keys.Arrangement
+import dev.sifi11.ditherkeyboard.launcher.Look
 
 /** When the Esc/Tab/Ctrl/Alt row shows. */
 enum class TerminalRow { Auto, Always, Never }
@@ -25,6 +26,10 @@ class Settings(context: Context) {
     var palette by string("palette", DitherPalette.SLATE.name)
     var mode by string("mode", ThemeMode.SYSTEM.name)
     var dither by float("dither", 1f)
+    /** Wear the launcher's theme instead of the one above, which is kept for when this is turned off. */
+    var matchLauncher by bool("matchLauncher", true)
+    /** The launcher's theme when last heard from, so the keyboard opens in it without waiting. */
+    private var launcherTheme by string("launcherTheme", "")
 
     var arrangement by string("arrangement", Arrangement.QWERTY.name)
     var numberRow by bool("numberRow", false)
@@ -44,8 +49,19 @@ class Settings(context: Context) {
     var kept by string("kept", "")
     var recentEmoji by string("recentEmoji", "")
 
-    val paletteValue get() = runCatching { DitherPalette.valueOf(palette) }.getOrDefault(DitherPalette.SLATE)
-    val modeValue get() = runCatching { ThemeMode.valueOf(mode) }.getOrDefault(ThemeMode.SYSTEM)
+    var launcherLook: Look?
+        get() = Look.read(launcherTheme)
+        set(value) {
+            val saved = value?.save().orEmpty()
+            if (saved != launcherTheme) launcherTheme = saved
+        }
+    private val ownLook get() = Look(
+        runCatching { DitherPalette.valueOf(palette) }.getOrDefault(DitherPalette.SLATE),
+        runCatching { ThemeMode.valueOf(mode) }.getOrDefault(ThemeMode.SYSTEM),
+        dither,
+    )
+    /** The theme to draw with. */
+    val look get() = launcherLook?.takeIf { matchLauncher } ?: ownLook
     val arrangementValue get() = runCatching { Arrangement.valueOf(arrangement) }.getOrDefault(Arrangement.QWERTY)
     val terminalRowValue get() = runCatching { TerminalRow.valueOf(terminalRow) }.getOrDefault(TerminalRow.Auto)
 

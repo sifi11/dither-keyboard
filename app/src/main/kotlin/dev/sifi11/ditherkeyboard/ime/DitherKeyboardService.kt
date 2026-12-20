@@ -46,6 +46,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val settings get() = DitherKeyboardApp.instance.settings
+    private val link get() = DitherKeyboardApp.instance.link
     private val state = KeyboardState()
 
     private var suggester: Suggester? = null
@@ -87,7 +88,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         }
         return ComposeView(this).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setContent { Keyboard(state, settings, this@DitherKeyboardService, ::tintNavigation) }
+            setContent { Keyboard(state, settings, link, this@DitherKeyboardService, ::tintNavigation) }
         }
     }
 
@@ -115,7 +116,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         state.ctrl = false
         state.alt = false
         state.selecting = info.initialSelStart != info.initialSelEnd
-        state.launcher = LAUNCHERS.firstOrNull { runCatching { packageManager.getPackageInfo(it, 0) }.isSuccess }
+        link.refresh()
         state.offersSwitch = shouldOfferSwitchingToNextInputMethod()
         typist.composes = field.suggests && (settings.suggestions || settings.autocorrect)
         typist.autoPeriod = settings.autoPeriod && field.suggests
@@ -330,12 +331,34 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         currentInputConnection?.performContextMenuAction(android.R.id.selectAll)
     }
 
-    /** Shares the selected text with Dither Launcher, which starts a task with it. */
+    /** Starts a task in Dither Launcher with the selected text, and stays here for the answer. */
     override fun ask() {
-        val target = state.launcher ?: return
         val text = currentInputConnection?.getSelectedText(0)?.toString()?.takeIf { it.isNotBlank() } ?: return
+        link.ask(text) { share(text) }
+    }
+
+    /** The way in for launchers without a link: share the text, which opens the launcher on the new task. */
+    private fun share(text: String) {
+        val target = link.launcher ?: return
         val intent = Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(target).putExtra(Intent.EXTRA_TEXT, text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { startActivity(intent) }
+        requestHideSelf(0)
+    }
+
+    override fun insertAnswer() {
+        val answer = link.asked?.answer?.takeIf { it.isNotEmpty() } ?: return
+        // In a terminal, each line of it would run.
+        if (state.field.raw || state.field.password) return
+        typist.finish()
+        editor.commit(answer)
+        link.forget()
+        refreshSuggestions()
+    }
+
+    override fun openTask() {
+        val intent = link.asked?.let(link::open) ?: return
+        runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        link.forget()
         requestHideSelf(0)
     }
 
@@ -350,7 +373,6 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
 
     companion object {
         private const val DOUBLE_TAP = 350L
-        private val LAUNCHERS = listOf("dev.sifi11.ditherlauncher", "dev.sifi11.ditherlauncher.debug")
 
         /** Upper case, unless that takes more than one character ("ß"). */
         fun upper(text: String) = text.uppercase().takeIf { it.length == text.length } ?: text

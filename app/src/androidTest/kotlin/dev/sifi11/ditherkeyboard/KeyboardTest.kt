@@ -1,6 +1,8 @@
 package dev.sifi11.ditherkeyboard
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -8,8 +10,12 @@ import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import design.dither.theme.DitherPalette
+import design.dither.theme.ThemeMode
 import dev.sifi11.ditherkeyboard.data.TerminalRow
+import dev.sifi11.ditherkeyboard.launcher.Look
 import java.io.File
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -108,6 +114,69 @@ class KeyboardTest {
         device.pressBack()
         device.wait(Until.gone(By.desc("Space")), WAIT)
         shot("settings")
+    }
+
+    @Test fun wearsTheLaunchersLook() {
+        connect()
+        // The launcher's look wins, and a change there shows up here.
+        waitFor("the launcher's look") { settings.look == Look(DitherPalette.MOSS, ThemeMode.LIGHT, 1f) }
+        launcher("theme", Bundle().apply { putString("palette", "PLUM"); putString("mode", "DARK"); putFloat("dither", 0.5f) })
+        waitFor("the launcher's change") { settings.look == Look(DitherPalette.PLUM, ThemeMode.DARK, 0.5f) }
+        shot("matched")
+        // A change here reaches the launcher.
+        set { DitherKeyboardApp.instance.link.push(Look(DitherPalette.DUNE, ThemeMode.BLACK, 1f)) }
+        waitFor("the change to reach the launcher") { launcher("state").getString("palette") == "DUNE" }
+        // Not matching brings back the keyboard's own look.
+        set { settings.matchLauncher = false }
+        assertEquals(Look(DitherPalette.SLATE, ThemeMode.DARK, 1f), settings.look)
+    }
+
+    @Test fun asksAndInsertsTheAnswer() {
+        connect()
+        waitFor("the link") { DitherKeyboardApp.instance.link.linked }
+        type("hi")
+        // The strip has its tools back once the word is finished.
+        tap("Space")
+        tap("Select all")
+        tapText("Ask Dither")
+        assertNotNull("not working on it", look(By.text("Working…")))
+        assertNotNull("no answer", look(By.text("Insert")))
+        shot("answer")
+        tapText("Insert")
+        expect("Answer to Hi ")
+    }
+
+    @After fun disconnect() = set {
+        val link = DitherKeyboardApp.instance.link
+        link.forget()
+        link.candidates = emptyList()
+        link.refresh()
+        settings.launcherLook = null
+        settings.matchLauncher = true
+    }
+
+    /** Points the keyboard at [FakeLauncher], in this test's own package. */
+    private fun connect() = set {
+        val link = DitherKeyboardApp.instance.link
+        link.candidates = listOf(instrumentation.context.packageName)
+        link.refresh()
+    }
+
+    private fun launcher(method: String, extras: Bundle? = null): Bundle =
+        app.contentResolver.call(Uri.parse("content://${instrumentation.context.packageName}.link"), method, null, extras)!!
+
+    private fun waitFor(what: String, met: () -> Boolean) {
+        val end = System.currentTimeMillis() + WAIT
+        while (!met()) {
+            if (System.currentTimeMillis() > end) throw AssertionError("Waited too long for $what; the look is ${settings.look}")
+            Thread.sleep(50)
+        }
+    }
+
+    private fun tapText(text: String) {
+        val at = (look(By.text(text)) ?: throw AssertionError("\"$text\" isn't on screen")).visibleCenter
+        device.click(at.x, at.y)
+        device.waitForIdle()
     }
 
     private fun set(change: () -> Unit) = instrumentation.runOnMainSync(change)

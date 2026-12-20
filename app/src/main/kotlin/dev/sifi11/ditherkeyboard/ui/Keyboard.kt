@@ -43,6 +43,7 @@ import design.dither.components.CircleIconButton
 import design.dither.components.CircleSize
 import design.dither.components.Hairline
 import design.dither.components.PillButton
+import design.dither.components.PillStyle
 import design.dither.components.tappable
 import design.dither.dither.ditherScrollEdges
 import design.dither.theme.Dither
@@ -56,18 +57,20 @@ import dev.sifi11.ditherkeyboard.keys.Action
 import dev.sifi11.ditherkeyboard.keys.Emoji
 import dev.sifi11.ditherkeyboard.keys.Layouts
 import dev.sifi11.ditherkeyboard.keys.Page
+import dev.sifi11.ditherkeyboard.launcher.Asked
+import dev.sifi11.ditherkeyboard.launcher.LauncherLink
 
 private val stripHeight = 46.dp
 
 /** The whole keyboard: the strip, the terminal row when it's wanted, and the keys or the emoji. [onDark] hears whether the theme is dark. */
 @Composable
-fun Keyboard(state: KeyboardState, settings: Settings, actions: KeyboardActions, onDark: (Boolean) -> Unit) {
-    DitherTheme(settings.paletteValue, settings.modeValue, settings.dither) {
+fun Keyboard(state: KeyboardState, settings: Settings, link: LauncherLink, actions: KeyboardActions, onDark: (Boolean) -> Unit) {
+    DitherTheme(settings.look.palette, settings.look.mode, settings.look.dither) {
         val dark = Dither.colors.isDark
         SideEffect { onDark(dark) }
         Box(Modifier.fillMaxWidth().background(Dither.colors.bg), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().navigationBarsPadding().padding(bottom = 4.dp)) {
-                Strip(state, actions)
+                Strip(state, link, actions)
                 val terminal = when (settings.terminalRowValue) {
                     TerminalRow.Auto -> state.field.raw && !state.field.launcher
                     TerminalRow.Always -> true
@@ -92,7 +95,7 @@ fun Keyboard(state: KeyboardState, settings: Settings, actions: KeyboardActions,
 
 /** Suggestions while a word is being typed, tools otherwise. */
 @Composable
-private fun Strip(state: KeyboardState, actions: KeyboardActions) {
+private fun Strip(state: KeyboardState, link: LauncherLink, actions: KeyboardActions) {
     val colors = Dither.colors
     Row(Modifier.fillMaxWidth().height(stripHeight).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         val words = state.suggestions
@@ -120,8 +123,18 @@ private fun Strip(state: KeyboardState, actions: KeyboardActions) {
             if (state.selecting) Tool(Glyphs.Copy, "Copy", actions::copy) else Tool(Glyphs.SelectAll, "Select all", actions::selectAll)
         }
         Spacer(Modifier.weight(1f))
-        if (state.selecting && state.launcher != null && !state.field.password) {
-            PillButton("Ask Dither", actions::ask, icon = Glyphs.Agent, compact = true)
+        if (!state.field.password) {
+            val asked = link.asked
+            when {
+                asked?.state == Asked.State.Working -> PillButton("Working…", actions::openTask, style = PillStyle.Secondary, icon = Glyphs.Agent, compact = true)
+                asked?.state == Asked.State.Failed -> PillButton("See what failed", actions::openTask, style = PillStyle.Secondary, icon = Glyphs.Agent, compact = true)
+                asked != null && (state.field.raw || asked.answer.isEmpty()) -> PillButton("See answer", actions::openTask, icon = Glyphs.Agent, compact = true)
+                asked != null -> {
+                    Tool(Glyphs.Agent, "See answer", actions::openTask)
+                    PillButton("Insert", actions::insertAnswer, compact = true)
+                }
+                state.selecting && link.launcher != null -> PillButton("Ask Dither", actions::ask, icon = Glyphs.Agent, compact = true)
+            }
             Spacer(Modifier.width(4.dp))
         }
         Tool(Glyphs.Hide, "Hide keyboard", actions::hide)
