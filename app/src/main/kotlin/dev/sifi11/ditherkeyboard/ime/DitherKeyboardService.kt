@@ -190,6 +190,9 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
             val left = wordEnd >= 0 && (start != wordEnd || end != wordEnd)
             val gone = wordEnd < 0 && start < word.length
             if (left || gone) typist.finish()
+        } else if (wordStart >= 0 && dictation.phase == Dictation.Phase.Idle) {
+            // Some fields bring a finished word back to being in progress when an arrow key follows. The next letter would replace it.
+            editor.finish()
         }
         refreshCapitals()
         if (typist.word.isEmpty()) refreshSuggestions()

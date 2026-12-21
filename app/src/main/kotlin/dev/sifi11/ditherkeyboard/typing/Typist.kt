@@ -167,7 +167,8 @@ class Typist(private val editor: Editor) {
 
     /** Puts [text] in place of the finished word around the cursor, which has [before] letters before it and [after] after. */
     fun replace(before: Int, after: Int, text: String, space: Boolean) {
-        if (word.isNotEmpty()) editor.finish()
+        // Even with no word in progress here: if the field still has one, the text would go there instead.
+        editor.finish()
         reset()
         editor.removeAround(before, after)
         editor.commit(if (space) "$text " else text)

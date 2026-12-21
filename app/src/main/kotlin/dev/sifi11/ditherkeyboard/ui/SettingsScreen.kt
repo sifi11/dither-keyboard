@@ -223,14 +223,26 @@ private fun TryIt() {
 private fun AddWord(add: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     var wrong by remember { mutableStateOf(false) }
+    var last by remember { mutableStateOf("") }
     fun done() {
         val word = Added.word(text)
         wrong = word == null
         if (word == null) return
         add(word)
+        last = word
         text = ""
     }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Above the box, as the keyboard covers what is below it.
+        Text(
+            when {
+                wrong -> "One word at a time, of 2 to 24 letters and apostrophes"
+                last.isNotEmpty() && text.isEmpty() -> "Added $last"
+                else -> "Suggested, swiped and never corrected, with the capitals you give it"
+            },
+            Modifier.padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            style = Dither.type.small, color = if (wrong) Dither.colors.text else Dither.colors.textSecondary,
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextBox(
                 text,
@@ -242,11 +254,6 @@ private fun AddWord(add: (String) -> Unit) {
             )
             PillButton("Add", ::done, enabled = text.isNotBlank())
         }
-        Text(
-            if (wrong) "One word at a time, of 2 to 24 letters and apostrophes" else "Suggested, swiped and never corrected, with the capitals you give it",
-            Modifier.padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
-            style = Dither.type.small, color = if (wrong) Dither.colors.text else Dither.colors.textSecondary,
-        )
     }
 }
 

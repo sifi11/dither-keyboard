@@ -154,6 +154,14 @@ class KeyboardTest {
         expect("Definitely definitely so")
     }
 
+    @Test fun typesWhereTheCursorWent() {
+        // The word was still being typed when the cursor moved into it.
+        type("so")
+        cursorLeft(1)
+        type("x")
+        expect("Sxo")
+    }
+
     @Test fun addsWordsToTheDictionary() {
         device.pressBack()
         assertTrue("the keyboard is still there", gone(By.desc("Space")))
@@ -162,11 +170,12 @@ class KeyboardTest {
         key("Space")
         type("zorblat")
         tapText("Add")
-        assertNotNull("the word isn't listed", look(By.desc("Remove zorblat")))
+        assertNotNull("nothing says it was added", look(By.text("Added zorblat")))
         assertEquals("zorblat", settings.added)
-        shot("dictionary")
         device.pressBack()
         assertTrue("the keyboard is still there", gone(By.desc("Space")))
+        scrollTo(By.desc("Remove zorblat"))
+        shot("dictionary")
         scrollTo(By.desc("Try the keyboard"), down = false)
         look(By.desc("Try the keyboard"))!!.click()
         key("Space")
