@@ -105,7 +105,7 @@ fun Keyboard(state: KeyboardState, settings: Settings, link: LauncherLink, dicta
     }
 }
 
-/** Suggestions while a word is being typed, what dictation is doing while it's on, tools otherwise. */
+/** Suggestions while a word is being typed and after one, what dictation is doing while it's on, tools otherwise. */
 @Composable
 private fun Strip(state: KeyboardState, settings: Settings, link: LauncherLink, dictation: Dictation, actions: KeyboardActions) {
     val colors = Dither.colors
@@ -132,12 +132,14 @@ private fun Strip(state: KeyboardState, settings: Settings, link: LauncherLink, 
             return@Row
         }
         val words = state.suggestions
-        if (words.isNotEmpty()) {
+        // The next word can wait; an agent's answer and the tools the user asked for come first.
+        if (words.isNotEmpty() && !(state.predicting && (state.tools || link.asked != null))) {
+            if (state.predicting) Tool(Glyphs.Tools, "Tools") { state.tools = true }
             words.forEachIndexed { i, word ->
                 if (i > 0) Box(Modifier.width(1.dp).height(18.dp).background(colors.hairline))
                 Box(
                     Modifier.weight(1f).fillMaxHeight().padding(vertical = 4.dp, horizontal = 2.dp).clip(RoundedCornerShape(Radius.s))
-                        .tappable({ actions.pick(word.text) }, role = Role.Button),
+                        .tappable({ actions.pick(word.text) }, { actions.forget(word.text) }, onLongClickLabel = "Forget this word", role = Role.Button),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -147,6 +149,7 @@ private fun Strip(state: KeyboardState, settings: Settings, link: LauncherLink, 
                     )
                 }
             }
+            if (state.predicting) Corner(mic, actions)
             return@Row
         }
         Tool(Glyphs.Settings, "Keyboard settings", actions::openSettings)
@@ -170,9 +173,14 @@ private fun Strip(state: KeyboardState, settings: Settings, link: LauncherLink, 
             }
             Spacer(Modifier.width(4.dp))
         }
-        if (mic) Mic(false, actions::dictate) else Tool(Glyphs.Hide, "Hide keyboard", actions::hide)
+        Corner(mic, actions)
     }
 }
+
+/** The end of the strip: the mic if it's on, or else the hide button. */
+@Composable
+private fun Corner(mic: Boolean, actions: KeyboardActions) =
+    if (mic) Mic(false, actions::dictate) else Tool(Glyphs.Hide, "Hide keyboard", actions::hide)
 
 /**
  * The dictation button: a pixel mic on a disc of accent dither, faint enough to read the mic over.

@@ -55,7 +55,7 @@ class KeyboardTest {
         device.executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
         device.executeShellCommand("ime enable $ime")
         device.executeShellCommand("ime set $ime")
-        set { settings.mode = "DARK"; settings.palette = "SLATE"; settings.terminalRow = TerminalRow.Auto.name; settings.numberRow = false; settings.dictation = false; settings.kept = "" }
+        set { settings.mode = "DARK"; settings.palette = "SLATE"; settings.terminalRow = TerminalRow.Auto.name; settings.numberRow = false; settings.dictation = false; settings.kept = ""; settings.predictions = true; settings.learns = true; DitherKeyboardApp.instance.learned.clear() }
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         field().click()
         key("Space")
@@ -75,6 +75,31 @@ class KeyboardTest {
         tap("Space")
         tap("Space")
         expect("Tehe. ")
+    }
+
+    @Test fun predictsAndLearns() {
+        type("thank")
+        tap("Space")
+        // "you" follows "thank" for nearly everyone.
+        tapText("you")
+        expect("Thank you ")
+        assertNotNull("no next words", look(By.desc("Tools")))
+        shot("next")
+        // A word nobody else uses is the user's own after the second time, and comes up from its start.
+        repeat(2) {
+            type("zorblat")
+            tap("Space")
+        }
+        expect("Thank you zorblat zorblat ")
+        type("a")
+        tap("Space")
+        type("zorb")
+        assertNotNull("the word wasn't learned", look(By.text("zorblat")))
+        shot("learned")
+        // Holding it forgets it.
+        val at = look(By.text("zorblat"))!!.visibleCenter
+        device.swipe(at.x, at.y, at.x, at.y, 200)
+        assertTrue("the word wasn't forgotten", gone(By.text("zorblat")))
     }
 
     @Test fun symbolsHoldsAndCursor() {
@@ -130,6 +155,7 @@ class KeyboardTest {
         // Typing ends it, and the word typed goes in as usual.
         type("a")
         tap("Space")
+        tap("Tools")
         assertNotNull("the tools didn't come back", look(By.desc("Paste")))
         assertNotNull(look(By.desc("Dictate")))
         assertTrue(field().text, field().text.trimEnd().endsWith("a", ignoreCase = true))
@@ -170,8 +196,9 @@ class KeyboardTest {
         connect()
         waitFor("the link") { DitherKeyboardApp.instance.link.linked }
         type("hi")
-        // The strip has its tools back once the word is finished.
+        // The strip offers the next word once this one is finished; the tools are a tap away.
         tap("Space")
+        tap("Tools")
         tap("Select all")
         tapText("Ask Dither")
         assertNotNull("not working on it", look(By.text("Working…")))

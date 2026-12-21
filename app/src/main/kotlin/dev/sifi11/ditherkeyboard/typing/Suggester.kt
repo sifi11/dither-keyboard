@@ -1,48 +1,215 @@
 package dev.sifi11.ditherkeyboard.typing
 
+import kotlin.math.ln
+
 /** A word on the strip. [fix] marks the one the space bar will put in. */
 data class Suggestion(val text: String, val fix: Boolean = false)
 
-/** Turns dictionary matches into what the strip shows and what autocorrect does. */
-class Suggester(private val dictionary: Dictionary, private val neighbours: Set<Pair<Char, Char>>) {
+/**
+ * Decides what the strip shows and what autocorrect does. Every word that could have been meant is
+ * scored by how likely it is here, after the words before it and going by what the user types, against
+ * how far it is from what was typed.
+ */
+class Suggester(
+    private val dictionary: Dictionary,
+    private val slips: Slips,
+    private val model: LanguageModel? = null,
+    private val personal: Personal = Personal(),
+    private val weights: Weights = Weights(),
+) {
+    /** Balances the evidence, in natural logarithms of probability. Tuned on simulated typing of text the model was not built from. */
+    data class Weights(
+        /** How much one unit of [Dictionary.Match.cost] counts against a word. */
+        val cost: Float = 7f,
+        /** The score of an unknown word being meant as it stands, for a short one and for each further letter. */
+        val unknown: Float = -13f,
+        val letter: Float = -0.7f,
+        /** How much better another word must be to replace a real one, and one that only lacks its apostrophe. */
+        val known: Float = 7f,
+        val apostrophe: Float = 4f,
+        /** How much a word counts for less when it isn't finished, or is two words run together. */
+        val unfinished: Float = 1f,
+        val split: Float = 5f,
+    )
+
     /** Words the user put back after a correction, in lower case. They are left alone from then on. */
-    var kept: Set<String> = emptySet()
+    @Volatile var kept: Set<String> = emptySet()
+
+    private class Scored(val word: String, val cost: Float, val whole: Boolean, val score: Float)
+
+    /** What was last looked up, so the space bar doesn't repeat the search the strip just did. */
+    private class Answer(val typed: String, val taps: List<Tap?>, val context: Context, val version: Int, val kept: Set<String>, val words: List<Scored>, val fix: String?)
+    @Volatile private var last: Answer? = null
+
+    /** The user's own words that aren't in the dictionary, ready to search. */
+    private class Own(val version: Int, val words: Dictionary)
+    @Volatile private var own = Own(-1, Dictionary(emptyList()))
+
+    private val popular by lazy {
+        (0 until dictionary.size).filter { dictionary.frequency(it) > 0 }.sortedByDescending { model?.alone(it) ?: dictionary.frequency(it).toFloat() }.take(40)
+    }
+
+    init {
+        require(model == null || model.size == dictionary.size) { "The model was built from another word list" }
+    }
 
     /** The word to replace [typed] with, or null to leave it. */
-    fun correction(typed: String): String? = if (fixed(typed)) null else correct(typed, dictionary.search(typed, neighbours))
+    fun correction(typed: String, context: Context = Context(), taps: List<Tap?> = emptyList()): String? =
+        if (typed.isEmpty()) null else answer(typed, context, taps).fix
 
-    fun suggest(typed: String): List<Suggestion> {
+    /** What to show while [typed] is being typed. */
+    fun suggest(typed: String, context: Context = Context(), taps: List<Tap?> = emptyList()): List<Suggestion> {
         if (typed.isEmpty()) return emptyList()
-        val matches = dictionary.search(typed, neighbours)
-        val fix = if (fixed(typed)) null else correct(typed, matches)
+        val answer = answer(typed, context, taps)
         val out = LinkedHashMap<String, Suggestion>()
         out[typed] = Suggestion(typed)
-        if (fix != null) out[fix] = Suggestion(fix, fix = true)
-        for (m in matches) {
+        answer.fix?.let { out[it] = Suggestion(it, fix = true) }
+        for (m in answer.words) {
             val word = cased(typed, m.word)
-            if (out.size < 3 && word !in out) out[word] = Suggestion(word)
+            if (out.size < SHOWN && word !in out) out[word] = Suggestion(word)
         }
         return out.values.toList()
     }
 
-    private fun fixed(typed: String) = typed.lowercase() in kept || typed.length > Dictionary.MAX_LENGTH
+    /** The words most likely to come next. */
+    fun predict(context: Context): List<String> {
+        val before = Before(context)
+        val scores = HashMap<String, Pair<String, Float>>()
+        fun offer(folded: String, word: String, p: Float) {
+            if (p > (scores[folded]?.second ?: 0f)) scores[folded] = word to p
+        }
+        val seen = HashSet<Int>()
+        val each = { i: Int -> if (seen.add(i)) offer(dictionary.folded(i), dictionary.word(i), before.chance(i)) }
+        model?.followers(before.first, before.second, each)
+        popular.forEach(each)
+        for (folded in personal.followers(context)) {
+            val i = dictionary.index(folded)
+            if (i >= 0) {
+                if (dictionary.frequency(i) > 0) each(i)
+            } else {
+                personal.form(folded)?.let { offer(folded, it, before.chance(folded)) }
+            }
+        }
+        return scores.values.sortedByDescending { it.second }.take(SHOWN).map { it.first }
+    }
 
-    private fun correct(typed: String, matches: List<Dictionary.Match>): String? {
+    /** Knows how likely words are after [context]. */
+    private inner class Before(private val context: Context) {
+        val first = number(context.first, starts = false)
+        val second = number(context.second, starts = context.first == Context.START)
+
+        fun chance(i: Int): Float {
+            val everyone = model?.alone(i) ?: (dictionary.frequency(i) / 255f).let { it * it * it * it * 0.02f }
+            val folded = dictionary.folded(i)
+            val extra = personal.alone(folded, everyone) - everyone
+            val p = model?.chance(first, second, i, extra) ?: (everyone + extra)
+            return personal.chance(folded, context, p).coerceAtLeast(LEAST)
+        }
+
+        /** The same for a word of the user's own. */
+        fun chance(folded: String): Float {
+            val extra = personal.alone(folded, 0f)
+            return personal.chance(folded, context, model?.chance(first, second, LanguageModel.UNKNOWN, extra) ?: extra).coerceAtLeast(LEAST)
+        }
+
+        private fun number(word: String, starts: Boolean): Int = when (word) {
+            Context.START -> model?.start ?: LanguageModel.UNKNOWN
+            Context.NUMBER -> LanguageModel.UNKNOWN
+            // The first word of a sentence has a capital whatever it is.
+            else -> dictionary.index(word, spelling = !starts)
+        }
+    }
+
+    private fun answer(typed: String, context: Context, taps: List<Tap?>): Answer {
+        val version = personal.version
+        val kept = kept
+        last?.let { if (it.typed == typed && it.context == context && it.taps == taps && it.version == version && it.kept === kept) return it }
+        val before = Before(context)
+        val words = rank(typed, before, taps)
+        val leave = Dictionary.fold(typed) in kept || typed.length > Dictionary.MAX_LENGTH
+        return Answer(typed, taps, context, version, kept, words, if (leave) null else correct(typed, before, words)).also { last = it }
+    }
+
+    private fun rank(typed: String, before: Before, taps: List<Tap?>): List<Scored> {
+        val folded = Dictionary.fold(typed)
+        val found = HashMap<String, Scored>()
+        fun offer(word: String, cost: Float, whole: Boolean, score: Float) {
+            val s = score - weights.cost * cost - if (whole) 0f else weights.unfinished
+            val old = found[word]
+            if (old == null || s > old.score) found[word] = Scored(word, cost, whole, s)
+        }
+        for (m in dictionary.search(typed, slips, taps, SEARCHED)) offer(m.word, m.cost, m.whole, ln(before.chance(m.index)))
+        // Words that fit here but aren't common enough to have come up.
+        model?.followers(before.first, before.second) { i ->
+            if (dictionary.folded(i).startsWith(folded)) offer(dictionary.word(i), 0f, dictionary.folded(i).length == folded.length, ln(before.chance(i)))
+        }
+        for (m in own().search(typed, slips, taps, SHOWN)) offer(m.word, m.cost, m.whole, ln(before.chance(Dictionary.fold(m.word))))
+        if (dictionary.index(typed) < 0) split(folded, before, ::offer)
+        return found.values.sortedByDescending { it.score }
+    }
+
+    /** Two words with the space missed, or hit as the letter above it. */
+    private fun split(typed: String, before: Before, offer: (String, Float, Boolean, Float) -> Unit) {
+        val model = model ?: return
+        if (typed.length !in 4..Dictionary.MAX_LENGTH) return
+        for (at in 1 until typed.length) {
+            for (skip in 0..1) {
+                if (skip == 1 && (typed[at] !in ABOVE_SPACE || at + 1 == typed.length)) continue
+                val left = part(typed.substring(0, at))
+                val right = part(typed.substring(at + skip))
+                if (left < 0 || right < 0) continue
+                val score = ln(before.chance(left)) + ln(model.chance(before.second, left, right).coerceAtLeast(LEAST))
+                offer(dictionary.word(left) + " " + dictionary.word(right), 0f, true, score - weights.split)
+            }
+        }
+    }
+
+    private fun part(word: String): Int {
+        if (word.length == 1 && word != "a" && word != "i") return -1
+        val i = dictionary.index(word)
+        return if (i >= 0 && dictionary.frequency(i) >= COMMON) i else -1
+    }
+
+    private fun correct(typed: String, before: Before, words: List<Scored>): String? {
+        // Mixed case such as "iPhone" or "GitHub" is deliberate.
+        if (typed.drop(1).any { it.isUpperCase() } && typed != typed.uppercase()) return null
+        val best = words.firstOrNull { it.whole && !it.word.equals(typed, ignoreCase = true) }
         val known = dictionary.exact(typed)
         if (known.isNotEmpty()) {
-            // A real word stays, unless it is only ever written with a capital or an accent ("i", "monday").
+            // A real word gives way to one that fits much better: "well" to "we'll", hardly ever to another word.
+            val score = known.maxOf { ln(before.chance(dictionary.index(it))) }
+            if (best != null && typed.length > 1) {
+                val margin = if (best.word.length > typed.length && best.word.replace("'", "").equals(typed, ignoreCase = true)) weights.apostrophe else weights.known
+                if (best.score > score + margin) return cased(typed, best.word)
+            }
+            // Otherwise it stays, unless it is only ever written with a capital or an accent ("i", "monday").
             if (known.any { it.equals(typed, ignoreCase = true) && (it == it.lowercase() || typed != typed.lowercase()) }) return null
             return cased(typed, known.first()).takeIf { it != typed }
         }
-        // Mixed case such as "iPhone" or "GitHub" is deliberate.
-        if (typed.drop(1).any { it.isUpperCase() } && typed != typed.uppercase()) return null
-        if (typed.length < 2) return null
-        val best = matches.firstOrNull { it.whole } ?: return null
-        if (best.frequency < 70) return null
-        return cased(typed, best.word).takeIf { it != typed }
+        val folded = Dictionary.fold(typed)
+        personal.form(folded)?.let { return cased(typed, it).takeIf { form -> form != typed && typed == typed.lowercase() } }
+        if (typed.length < 2 || best == null) return null
+        return if (best.score > weights.unknown + weights.letter * typed.length) cased(typed, best.word) else null
+    }
+
+    private fun own(): Dictionary {
+        val version = personal.version
+        val ready = own
+        if (ready.version == version) return ready.words
+        val list = personal.own { dictionary.index(it) >= 0 }
+        return Dictionary(list.map { it to OWN }).also { own = Own(version, it) }
     }
 
     companion object {
+        private const val SHOWN = 3
+        /** How many words near the typed one are worth weighing. */
+        private const val SEARCHED = 40
+        /** How common both halves of a split must be, and how common the user's own words count as in a search. */
+        private const val COMMON = 100
+        private const val OWN = 150
+        private const val LEAST = 1e-9f
+        private const val ABOVE_SPACE = "cvbnm"
+
         /** [word] capitalised the way [typed] is. */
         fun cased(typed: String, word: String): String = when {
             typed.length > 1 && typed.any { it.isLetter() } && typed == typed.uppercase() -> word.uppercase()

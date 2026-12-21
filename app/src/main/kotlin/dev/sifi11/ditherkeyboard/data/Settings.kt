@@ -51,7 +51,12 @@ class Settings(context: Context) {
     var autoCapitals by bool("autoCapitals", true)
     var autoPeriod by bool("autoPeriod", true)
 
-    /** Words the user put back after a correction, joined by newlines. The only typed text ever stored. */
+    /** Show the likely next words after a finished one. */
+    var predictions by bool("predictions", true)
+    /** Remember words and which follow which, in [Learned]. */
+    var learns by bool("learns", true)
+
+    /** Words the user put back after a correction, joined by newlines. This and [Learned] are the only typed text ever stored. */
     var kept by string("kept", "")
     var recentEmoji by string("recentEmoji", "")
 

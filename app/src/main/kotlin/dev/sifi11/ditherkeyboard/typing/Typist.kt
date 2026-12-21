@@ -26,9 +26,16 @@ class Typist(private val editor: Editor) {
     var correct: (String) -> String? = { null }
     /** The user took back a correction of this word. */
     var onKept: (String) -> Unit = {}
+    /** A word is finished, and in the text like this. */
+    var onWord: (String) -> Unit = {}
+    /** The text just before the cursor is being deleted, where the last finished word is. */
+    var onErase: () -> Unit = {}
 
     /** The word in progress. */
     var word = ""
+        private set
+    /** Where each letter of [word] was touched, or null for letters that weren't. */
+    var taps: List<Tap?> = emptyList()
         private set
 
     private class Undo(val typed: String, val inserted: String, val after: String)
@@ -38,7 +45,7 @@ class Typist(private val editor: Editor) {
 
     /** Forgets everything, for a new field or a moved cursor. Edits nothing. */
     fun reset() {
-        word = ""
+        clear()
         undo = null
         spaced = false
         picked = false
@@ -46,11 +53,19 @@ class Typist(private val editor: Editor) {
 
     /** Ends the word in progress without correcting it. */
     fun finish() {
-        if (word.isNotEmpty()) editor.finish()
+        val typed = word
+        if (typed.isNotEmpty()) editor.finish()
         reset()
+        if (typed.isNotEmpty()) onWord(typed)
     }
 
-    fun type(text: String) {
+    private fun clear() {
+        word = ""
+        taps = emptyList()
+    }
+
+    /** Types [text]. [tap] is where its key was touched. */
+    fun type(text: String, tap: Tap? = null) {
         val c = text.singleOrNull()
         val letter = c != null && (c.isLetter() || (c == '\'' && word.isNotEmpty()))
         val afterPick = picked
@@ -59,6 +74,7 @@ class Typist(private val editor: Editor) {
         picked = false
         if (letter && composes && (word.isNotEmpty() || startsWord())) {
             word += text
+            taps = taps + tap
             editor.compose(word)
             return
         }
@@ -97,23 +113,28 @@ class Typist(private val editor: Editor) {
             }
             word.isNotEmpty() -> {
                 word = word.dropLast(1)
+                taps = taps.dropLast(1)
                 if (word.isEmpty()) editor.commit("") else editor.compose(word)
             }
-            else -> editor.delete()
+            else -> {
+                onErase()
+                editor.delete()
+            }
         }
     }
 
-    /** Replaces the word in progress with a suggestion. */
+    /** Puts in a suggestion, for the word in progress if there is one. */
     fun pick(text: String) {
         reset()
         editor.commit("$text ")
         picked = true
+        onWord(text)
     }
 
     private fun end(after: String, correcting: Boolean) {
         val typed = word
-        word = ""
         val fix = if (typed.isNotEmpty() && correcting) correct(typed) else null
+        clear()
         if (fix != null && fix != typed) {
             editor.commit(fix + after)
             undo = Undo(typed, fix + after, after)
@@ -121,6 +142,7 @@ class Typist(private val editor: Editor) {
             if (typed.isNotEmpty()) editor.finish()
             editor.commit(after)
         }
+        if (typed.isNotEmpty()) onWord(fix ?: typed)
     }
 
     /** Letters added to something already there ("2nd", "example.com", "#tag") are typed as they are. */

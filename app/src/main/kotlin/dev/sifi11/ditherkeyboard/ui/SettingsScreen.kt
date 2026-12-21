@@ -49,6 +49,7 @@ import design.dither.theme.Radius
 import design.dither.theme.ThemeMode
 import design.dither.theme.label
 import dev.sifi11.ditherkeyboard.BuildConfig
+import dev.sifi11.ditherkeyboard.data.Learned
 import dev.sifi11.ditherkeyboard.data.Settings
 import dev.sifi11.ditherkeyboard.data.TerminalRow
 import dev.sifi11.ditherkeyboard.ime.Dictation
@@ -64,7 +65,7 @@ private val heights = listOf("Short" to 48f, "Normal" to 54f, "Tall" to 60f)
 enum class Setup { Off, Enabled, Chosen }
 
 @Composable
-fun SettingsScreen(s: Settings, link: LauncherLink, setup: Setup, microphone: Boolean, askMicrophone: () -> Unit) {
+fun SettingsScreen(s: Settings, link: LauncherLink, learned: Learned, setup: Setup, microphone: Boolean, askMicrophone: () -> Unit) {
     val context = LocalContext.current
     val colors = Dither.colors
     val list = rememberLazyListState()
@@ -116,6 +117,7 @@ fun SettingsScreen(s: Settings, link: LauncherLink, setup: Setup, microphone: Bo
 
             item { SectionHeader("Typing") }
             item { Toggle("Suggestions", "English words above the keys", s.suggestions) { s.suggestions = it } }
+            if (s.suggestions) item { Toggle("Next words", "Suggest what comes next after each word", s.predictions) { s.predictions = it } }
             item { Toggle("Autocorrect", "Backspace takes a correction back", s.autocorrect) { s.autocorrect = it } }
             item { Toggle("Capital letters", "At the start of a sentence", s.autoCapitals) { s.autoCapitals = it } }
             item { Toggle("Full stop with two spaces", null, s.autoPeriod) { s.autoPeriod = it } }
@@ -134,8 +136,13 @@ fun SettingsScreen(s: Settings, link: LauncherLink, setup: Setup, microphone: Bo
                     if (it && !microphone) askMicrophone()
                 }
             }
-            if (s.kept.isNotEmpty() || s.recentEmoji.isNotEmpty()) item {
-                ListRow("Forget what it learned", supporting = "${s.list(s.kept).size} kept words and recent emoji", onClick = { s.kept = ""; s.recentEmoji = "" })
+            item { Toggle("Learn from your typing", "Your words and phrases, kept on this phone. Hold a suggestion to forget it", s.learns) { s.learns = it } }
+            if (learned.size > 0 || s.kept.isNotEmpty() || s.recentEmoji.isNotEmpty()) item {
+                ListRow("Forget what it learned", supporting = "${learned.size} words you use, ${s.list(s.kept).size} kept from correction, and recent emoji", onClick = {
+                    learned.clear()
+                    s.kept = ""
+                    s.recentEmoji = ""
+                })
             }
 
             item { SectionHeader("Updates") }

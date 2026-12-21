@@ -1,7 +1,5 @@
 package dev.sifi11.ditherkeyboard.keys
 
-import kotlin.math.abs
-
 /** A key and the cell it owns, in pixels. The drawn cap is smaller than the cell; touches use all of it. */
 data class PlacedKey(val key: Key, val left: Float, val top: Float, val right: Float, val bottom: Float) {
     val centerX get() = (left + right) / 2
@@ -41,17 +39,13 @@ object Geometry {
         return best
     }
 
-    /** Which letters sit next to each other, so a slip costs less than a different letter. */
-    fun neighbours(arrangement: Arrangement): Set<Pair<Char, Char>> {
-        val at = HashMap<Char, Pair<Float, Int>>()
+    /** Where the middle of each letter is, counted in keys across and rows down. */
+    fun centres(arrangement: Arrangement): Map<Char, Pair<Float, Float>> {
+        val at = HashMap<Char, Pair<Float, Float>>()
         arrangement.rows.forEachIndexed { y, row ->
             val inset = (10 - row.length) / 2f
-            row.forEachIndexed { x, c -> at[c] = (x + inset) to y }
+            row.forEachIndexed { x, c -> at[c] = (x + inset) to y.toFloat() }
         }
-        val out = HashSet<Pair<Char, Char>>()
-        for ((a, pa) in at) for ((b, pb) in at) {
-            if (a != b && abs(pa.first - pb.first) <= 1f && abs(pa.second - pb.second) <= 1) out += a to b
-        }
-        return out
+        return at
     }
 }

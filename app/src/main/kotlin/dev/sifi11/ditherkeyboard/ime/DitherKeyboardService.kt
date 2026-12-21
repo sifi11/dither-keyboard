@@ -25,8 +25,12 @@ import dev.sifi11.ditherkeyboard.keys.Action
 import dev.sifi11.ditherkeyboard.keys.Arrangement
 import dev.sifi11.ditherkeyboard.keys.Geometry
 import dev.sifi11.ditherkeyboard.keys.Page
+import dev.sifi11.ditherkeyboard.typing.Context
 import dev.sifi11.ditherkeyboard.typing.Editor
+import dev.sifi11.ditherkeyboard.typing.Slips
 import dev.sifi11.ditherkeyboard.typing.Suggester
+import dev.sifi11.ditherkeyboard.typing.Suggestion
+import dev.sifi11.ditherkeyboard.typing.Tap
 import dev.sifi11.ditherkeyboard.typing.Typist
 import dev.sifi11.ditherkeyboard.ui.Keyboard
 import kotlinx.coroutines.CoroutineScope
@@ -46,6 +50,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val settings get() = DitherKeyboardApp.instance.settings
+    private val learned get() = DitherKeyboardApp.instance.learned
     private val link get() = DitherKeyboardApp.instance.link
     private val state = KeyboardState()
     private val dictation = Dictation(this, ::heard)
@@ -55,6 +60,8 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
     private var suggester: Suggester? = null
     private var suggesterFor: Arrangement? = null
     private var suggesting: Job? = null
+    /** The words before the one in progress, as of the last [refreshSuggestions]. */
+    private var context = Context()
 
     /** Shift was tapped since the last letter, so the field's own idea of capitals has to wait. */
     private var manualShift = false
@@ -70,8 +77,13 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         override fun delete() = sendKey(KeyEvent.KEYCODE_DEL)
     }
     private val typist = Typist(editor).apply {
-        correct = { word -> if (settings.autocorrect) suggester?.correction(word) else null }
-        onKept = ::keep
+        correct = { word -> if (settings.autocorrect) suggester?.correction(word, context, taps) else null }
+        onKept = { word ->
+            learned.instead(word)
+            keep(word)
+        }
+        onWord = { word -> if (learning()) learned.word(word, context) }
+        onErase = { learned.undo() }
     }
 
     override fun onCreate() {
@@ -105,7 +117,10 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
 
     override fun onStartInput(info: EditorInfo, restarting: Boolean) {
         super.onStartInput(info, restarting)
+        learned.settle()
         typist.reset()
+        // Until onStartInputView says what this field is, nothing in it is read.
+        typist.composes = false
         refreshSuggestions()
     }
 
@@ -128,11 +143,14 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
             state.shift = Shift.Off
         }
         refreshCapitals()
+        state.tools = false
         if (typist.composes) loadSuggester()
+        refreshSuggestions()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         quiet()
+        learned.settle()
         super.onFinishInputView(finishingInput)
     }
 
@@ -157,22 +175,20 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
             // The cursor left the word, or the app cleared the field under it.
             val left = wordEnd >= 0 && (start != wordEnd || end != wordEnd)
             val gone = wordEnd < 0 && start < word.length
-            if (left || gone) {
-                typist.finish()
-                refreshSuggestions()
-            }
+            if (left || gone) typist.finish()
         }
         refreshCapitals()
+        if (typist.word.isEmpty()) refreshSuggestions()
     }
 
     // --- Keys ---
 
-    override fun press(action: Action) {
+    override fun press(action: Action, tap: Tap?) {
         quiet()
         when (action) {
             is Action.Text -> {
                 val upper = state.shift != Shift.Off
-                type(if (upper) upper(action.text) else action.text)
+                type(if (upper) upper(action.text) else action.text, tap)
                 return
             }
             Action.Space -> if (modified()) sendModified(" ") else {
@@ -197,9 +213,11 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         refreshSuggestions()
     }
 
-    override fun type(text: String) {
+    override fun type(text: String) = type(text, null)
+
+    private fun type(text: String, tap: Tap?) {
         quiet()
-        if (modified()) sendModified(text) else typist.type(text)
+        if (modified()) sendModified(text) else typist.type(text, tap)
         manualShift = false
         if (state.shift == Shift.Once) state.shift = Shift.Off
         // An apostrophe is nearly always followed by more of the word.
@@ -231,6 +249,16 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         // Picking what was typed over a correction says the word is right.
         if (text == typist.word && state.suggestions.any { it.fix }) keep(text)
         typist.pick(text)
+        manualShift = false
+        if (state.shift == Shift.Once) state.shift = Shift.Off
+        refreshSuggestions()
+    }
+
+    override fun forget(text: String) {
+        learned.forget(text)
+        val lower = text.lowercase()
+        settings.kept = settings.list(settings.kept).filter { it != lower }.joinToString("\n")
+        suggester?.let { it.kept -= lower }
         refreshSuggestions()
     }
 
@@ -304,8 +332,9 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
             return
         }
         scope.launch {
-            val dictionary = DitherKeyboardApp.instance.dictionary.await()
-            suggester = Suggester(dictionary, Geometry.neighbours(arrangement)).also { it.kept = settings.list(settings.kept).toSet() }
+            val app = DitherKeyboardApp.instance
+            val model = app.model
+            suggester = Suggester(app.dictionary.await(), Slips(Geometry.centres(arrangement)), model.await(), app.learned.personal).also { it.kept = settings.list(settings.kept).toSet() }
             suggesterFor = arrangement
             refreshSuggestions()
         }
@@ -314,18 +343,50 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
     private fun refreshSuggestions() {
         suggesting?.cancel()
         val word = typist.word
+        val taps = typist.taps
         val from = suggester
-        if (word.isEmpty() || from == null || !settings.suggestions) {
-            state.suggestions = emptyList()
+        val before = if (typist.composes) editor.textBefore(Context.WINDOW + word.length).dropLast(word.length) else ""
+        context = Context.of(before)
+        val now = context
+        val predicts = word.isEmpty() && settings.predictions && !state.selecting && state.field.page == Page.Letters &&
+            before.isNotBlank() && !before.last().isLetterOrDigit()
+        if (from == null || !typist.composes || !settings.suggestions || word.isEmpty() && !predicts) {
+            show(emptyList())
             return
         }
         val autocorrect = settings.autocorrect
         suggesting = scope.launch {
-            val found = withContext(Dispatchers.Default) { from.suggest(word) }
-            if (typist.word == word) state.suggestions = if (autocorrect) found else found.map { it.copy(fix = false) }
+            val found = withContext(Dispatchers.Default) { if (predicts) from.predict(now).map { Suggestion(it) } else from.suggest(word, now, taps) }
+            if (typist.word != word || context != now) return@launch
+            show(
+                when {
+                    predicts -> found.map { Suggestion(shifted(it.text)) }
+                    autocorrect -> found
+                    else -> found.map { it.copy(fix = false) }
+                },
+                predicts,
+            )
         }
     }
 
+    private fun show(suggestions: List<Suggestion>, predicting: Boolean = false) {
+        state.suggestions = suggestions
+        state.predicting = predicting
+        // A new word brings the strip back to suggestions.
+        if (typist.word.isNotEmpty()) state.tools = false
+    }
+
+    /** [word] as Shift would have it typed. */
+    private fun shifted(word: String) = when (state.shift) {
+        Shift.Off -> word
+        Shift.Once -> word.replaceFirstChar { it.uppercase() }
+        Shift.Lock -> word.uppercase()
+    }
+
+    /** Nothing is learned from passwords, terminals, or fields that ask for it not to be, such as in private browser tabs. */
+    private fun learning() = settings.learns && !state.field.private && state.field.suggests
+
+    /** The user says [word] is right as it stands. */
     private fun keep(word: String) {
         val lower = word.lowercase()
         suggester?.let { it.kept += lower }

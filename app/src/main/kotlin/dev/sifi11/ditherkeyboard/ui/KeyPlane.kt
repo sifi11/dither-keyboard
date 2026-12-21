@@ -78,6 +78,7 @@ import dev.sifi11.ditherkeyboard.keys.Geometry
 import dev.sifi11.ditherkeyboard.keys.Key
 import dev.sifi11.ditherkeyboard.keys.Layouts
 import dev.sifi11.ditherkeyboard.keys.Page
+import dev.sifi11.ditherkeyboard.typing.Tap
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -98,6 +99,7 @@ private class Touch(var index: Int, val x: Float, val y: Float) {
     var job: Job? = null
     var lastX = x
     var dragged = false
+    var slid = false
     var done = false
 }
 
@@ -168,6 +170,13 @@ fun KeyPlane(rows: List<List<Key>>, height: Dp, state: KeyboardState, settings: 
                         }
                     }
 
+                    /** Where the finger landed on its key. A key slid to was chosen, not hit. */
+                    fun tap(touch: Touch): Tap? {
+                        if (touch.slid) return null
+                        val cell = placed[touch.index]
+                        return Tap((touch.x - cell.centerX) / (cell.right - cell.left), (touch.y - (cell.top + cell.bottom) / 2) / (cell.bottom - cell.top))
+                    }
+
                     fun lift(touch: Touch) {
                         if (touch.done) return
                         touch.done = true
@@ -176,7 +185,7 @@ fun KeyPlane(rows: List<List<Key>>, height: Dp, state: KeyboardState, settings: 
                         val picked = choices
                         choices = null
                         when (val action = placed[touch.index].key.action) {
-                            is Action.Text -> if (picked != null) act.type(picked.options[picked.selected]) else act.press(action)
+                            is Action.Text -> if (picked != null) act.type(picked.options[picked.selected]) else act.press(action, tap(touch))
                             Action.Space -> if (!touch.dragged) act.press(action)
                             Action.Enter, is Action.Show -> act.press(action)
                             else -> Unit
@@ -238,6 +247,7 @@ fun KeyPlane(rows: List<List<Key>>, height: Dp, state: KeyboardState, settings: 
                                 if (next >= 0 && next != touch.index && placed[next].key.action is Action.Text) {
                                     light(touch.index, false)
                                     touch.index = next
+                                    touch.slid = true
                                     light(next, true)
                                     hold(touch)
                                 }

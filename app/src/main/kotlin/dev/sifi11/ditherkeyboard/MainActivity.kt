@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
         val settings = DitherKeyboardApp.instance.settings
         setContent {
             DitherTheme(settings.look.palette, settings.look.mode, settings.look.dither) {
-                SettingsScreen(settings, DitherKeyboardApp.instance.link, setup, microphone, ::requestMicrophone)
+                SettingsScreen(settings, DitherKeyboardApp.instance.link, DitherKeyboardApp.instance.learned, setup, microphone, ::requestMicrophone)
             }
         }
         if (savedInstanceState == null) answer(intent)

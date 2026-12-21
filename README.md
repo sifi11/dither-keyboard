@@ -18,9 +18,10 @@
 
 | | |
 |---|---|
-| **Private** | The app has no internet access, so it can't send what you type anywhere. The only Android permission it asks for is the microphone, for voice typing, and only once you turn that on. CI fails if any other permission is added to its manifest. It stores only its settings, recent emoji, and words you put back after a correction. *Forget what it learned* clears the last two. |
+| **Private** | The app has no internet access, so it can't send what you type anywhere. The only Android permission it asks for is the microphone, for voice typing, and only once you turn that on. CI fails if any other permission is added to its manifest. It stores its settings, recent emoji, words you put back after a correction, and what it learns from your typing, all in its own storage, which other apps can't read and Android doesn't back up. *Forget what it learned* clears all but the settings. |
 | **Dither** | The launcher's six palettes and modes (auto, light, soft, white, dark, black). Keys square off under your finger and dissolve in 8×8 Bayer order when you let go. Icons sit on the launcher's 12×12 pixel grid. |
-| **Suggestions** | Completions and autocorrect from 60,000 English words, worked out on the phone. Backspace right after a correction takes it back, and that word is left alone from then on. Off in password, email, address and terminal fields. |
+| **Suggestions** | Completions, autocorrect and the next word, from 60,000 English words and which of them follow which, worked out on the phone. It weighs the words before and where on each key you touched, and splits words run together. Backspace right after a correction takes it back, and that word is left alone from then on. Off in password, email, address and terminal fields. The grid button beside the next words brings the tools back. |
+| **Learns** | It picks up your words, names and phrases as you type: a new word is yours the second time you use it. Hold a suggestion to forget it. Nothing is learned from password fields, or where an app asks for that, as private browser tabs do. Turn it off in *Settings → Learn from your typing*. |
 | **Terminal row** | Esc, Tab, Ctrl, Alt and repeating arrows. It shows by itself in terminals, except in Dither Launcher, whose terminal has its own. Or set it to always or never. |
 | **One look** | With Dither Launcher installed, the keyboard wears its palette, mode and dithering, and follows when they change, even from `dither theme` in Ubuntu. Changing the look here changes the launcher too. Turn off *Match Dither Launcher* to give the keyboard its own. |
 | **Ask Dither** | Select text and tap **Ask Dither** to start a task with it. You stay where you are: the strip shows the agent working, then **Insert** types its answer over the selection. Tap *Working…* to open the task in the launcher instead. |
@@ -41,15 +42,17 @@ Requires Android 10 or newer.
 app/src/main/kotlin/dev/sifi11/ditherkeyboard/
   keys/     layouts, key geometry and emoji, in plain Kotlin
   launcher/ the connection to Dither Launcher
-  typing/   the word in progress, the dictionary search and autocorrect, in plain Kotlin
+  typing/   the word in progress, the dictionary search, the language model, what the user's own typing adds, and autocorrect, in plain Kotlin
   ime/      the input method service, and what each text field asks for
   ui/       the keys, strip, emoji page and settings, in Compose with Dither
-  data/     settings
+  data/     settings, and the file of what was learned
 tools/      build-words.py: makes words_en.txt from AOSP's word list
+            build-model.py: makes model_en.bin from Tatoeba's sentences
 ```
 
 - **Touch**: one gesture handler covers all the keys, so overlapping taps stay in order and a touch between keys goes to the nearest. Each key still has its own label for screen readers.
-- **Autocorrect**: a weighted edit distance. Neighbouring keys, swapped letters, doubled letters and missing apostrophes cost less than unrelated letters. The word list is sorted, so the search reuses work between words that share a beginning and skips runs that can't match.
+- **Autocorrect**: a weighted edit distance finds the words near what was typed, and how likely each is after the two words before picks among them. Neighbouring keys cost less the closer the touch was to them; swapped letters, doubled letters and missing apostrophes cost less than unrelated letters. A real word is only replaced by one that fits far better. The word list is sorted, so the search reuses work between words that share a beginning and skips runs that can't match.
+- **Next words**: counts of one, two and three words in a row, from Tatoeba's sentences. What the user types is counted the same way, in `Personal.kt`, and weighs more the more there is of it.
 - **Dither Launcher**: the two talk through a content provider in the launcher, `dev.sifi11.ditherlauncher.link`, which needs no permission. `LauncherLink.kt` lists its calls. Only the look, text you select and ask about, and the progress of updates cross it. With a launcher too old to have it, the keyboard uses its own look, and *Ask Dither* opens the launcher.
 
 ## Build

@@ -2,17 +2,22 @@ package dev.sifi11.ditherkeyboard
 
 import dev.sifi11.ditherkeyboard.keys.Arrangement
 import dev.sifi11.ditherkeyboard.keys.Geometry
+import dev.sifi11.ditherkeyboard.typing.Context
 import dev.sifi11.ditherkeyboard.typing.Dictionary
+import dev.sifi11.ditherkeyboard.typing.LanguageModel
+import dev.sifi11.ditherkeyboard.typing.Personal
+import dev.sifi11.ditherkeyboard.typing.Slips
 import dev.sifi11.ditherkeyboard.typing.Suggester
+import dev.sifi11.ditherkeyboard.typing.Tap
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Against the word list the app ships. */
+/** Against the word list and model the app ships. */
 class SuggesterTest {
-    private val suggester = Suggester(dictionary, Geometry.neighbours(Arrangement.QWERTY))
+    private val suggester = Suggester(dictionary, slips, model)
 
     @Test fun fixesCommonSlips() {
         val slips = mapOf(
@@ -42,23 +47,64 @@ class SuggesterTest {
     }
 
     @Test fun remembersWhatWasPutBack() {
-        val own = Suggester(dictionary, emptySet())
+        val own = Suggester(dictionary, slips, model)
         own.kept = setOf("teh")
         assertNull(own.correction("Teh"))
     }
 
+    @Test fun theWordsBeforeDecide() {
+        assertEquals("very", suggester.correction("vety", Context("thank", "you")))
+        assertEquals("it's", suggester.correction("its", Context("I", "think")))
+        assertNull(suggester.correction("its", Context("on", "all")))
+        assertNull(suggester.correction("well", Context("don't", "feel")))
+    }
+
+    @Test fun whereAKeyWasTouchedDecides() {
+        // "hst": the s was hit on its left edge, towards a, or its right, towards d.
+        fun hit(dx: Float) = listOf(Tap(0f, 0f), Tap(dx, 0f), Tap(0f, 0f))
+        assertEquals("hat", suggester.correction("hst", taps = hit(-0.45f)))
+        assertTrue(suggester.correction("hst", taps = hit(0.45f)) != "hat")
+    }
+
+    @Test fun findsAMissedSpace() {
+        assertEquals("thank you", suggester.correction("thankyou"))
+        assertEquals("Thank you", suggester.correction("Thankyou"))
+        assertEquals("of the", suggester.correction("ofthe", Context("one", "side")) ?: suggester.suggest("ofthe").first { it.text != "ofthe" }.text)
+    }
+
+    @Test fun predictsTheNextWord() {
+        assertTrue(suggester.predict(Context("How", "are")).contains("you"))
+        assertTrue(suggester.predict(Context("thank", "you")).any { it == "for" || it == "very" || it == "so" })
+        assertEquals(3, suggester.predict(Context(Context.START, "xqzvkj")).size)
+    }
+
+    @Test fun learnsWordsAndPhrases() {
+        val personal = Personal()
+        val own = Suggester(dictionary, slips, model, personal)
+        val before = Context("is", "with")
+        assertTrue(own.suggest("Kwameh").none { it.text != "Kwameh" && it.text.startsWith("Kwameh") })
+        repeat(3) { personal.learn("Kwamehli", before) }
+        // It is left alone, completed, predicted, and given for a slip.
+        assertNull(own.correction("Kwamehli"))
+        assertTrue(own.suggest("kwa", before).any { it.text == "Kwamehli" })
+        assertTrue(own.predict(before).contains("Kwamehli"))
+        assertEquals("Kwamehli", own.correction("Kwamrhli", before))
+        personal.forget("Kwamehli")
+        assertTrue(own.suggest("kwa", before).none { it.text == "Kwamehli" })
+        assertTrue("Kwamehli" !in own.predict(before))
+    }
+
     @Test fun neverSuggestsUnratedWords() {
-        assertTrue(listOf("shi", "fuc", "shot", "duck").flatMap { dictionary.search(it, emptySet(), 20) }.none { it.frequency == 0 })
+        assertTrue(listOf("shi", "fuc", "shot", "duck").flatMap { dictionary.search(it, slips, limit = 20) }.none { it.frequency == 0 })
     }
 
     @Test fun agreesWithAPlainSearch() {
         // The pruned walk must find what checking each word on its own finds.
         val some = dictionaryLines.filterIndexed { i, _ -> i % 40 == 0 }
         val small = Dictionary(some)
-        val near = Geometry.neighbours(Arrangement.QWERTY)
         for (typed in listOf("hous", "wprk", "abotu", "computr", "re", "strng", "dont")) {
-            val pruned = small.search(typed, near, 1000).map { it.word to it.cost }.toSet()
-            val plain = some.flatMap { Dictionary(listOf(it)).search(typed, near) }.map { it.word to it.cost }.toSet()
+            val pruned = small.search(typed, slips, limit = 1000).map { it.word to it.cost }.toSet()
+            val plain = some.flatMap { Dictionary(listOf(it)).search(typed, slips) }.map { it.word to it.cost }.toSet()
             assertEquals(typed, plain, pruned)
         }
     }
@@ -67,5 +113,7 @@ class SuggesterTest {
         val file = File("src/main/assets/words_en.txt")
         val dictionaryLines = file.readLines().map { it.substringBefore('\t') to it.substringAfter('\t').toInt() }
         val dictionary = Dictionary.read(file.bufferedReader())
+        val model = LanguageModel.read(File("src/main/assets/model_en.bin").inputStream())
+        val slips = Slips(Geometry.centres(Arrangement.QWERTY))
     }
 }
