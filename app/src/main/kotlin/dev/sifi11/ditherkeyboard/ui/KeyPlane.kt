@@ -301,7 +301,11 @@ fun KeyPlane(rows: List<List<Key>>, height: Dp, state: KeyboardState, settings: 
                                         change.changedToDown() -> down(change.id, change.position)
                                         !change.pressed && change.previousPressed -> touches.remove(change.id)?.let {
                                             // An up that arrives already consumed is the system taking the gesture away.
-                                            if (change.isConsumed) cancel(it) else lift(it)
+                                            if (change.isConsumed) cancel(it) else {
+                                                // Where a swipe ends says a lot about its last letter.
+                                                if (it.swiping) move(it, change.position)
+                                                lift(it)
+                                            }
                                         }
                                         change.pressed -> touches[change.id]?.let { touch ->
                                             // Moves since the last frame arrive together; a swipe needs them all.

@@ -94,8 +94,8 @@ class KeyboardTest {
         device.pressBack()
         field().click()
         // Quickly, or the first key counts as held.
-        swipe("we", steps = 10)
-        expect("The hello e")
+        swipe("wr", steps = 15)
+        expect("The hello r")
     }
 
     @Test fun predictsAndLearns() {
