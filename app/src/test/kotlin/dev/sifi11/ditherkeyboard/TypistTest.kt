@@ -7,8 +7,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TypistTest {
-    /** A text field with the cursor at the end. */
-    private class Fake(var text: String = "") : Editor {
+    /** A text field with the cursor between [text] and [rest]. */
+    private class Fake(var text: String = "", var rest: String = "") : Editor {
         var composing = ""
         override fun compose(text: String) { composing = text }
         override fun commit(text: String) { composing = ""; this.text += text }
@@ -16,7 +16,9 @@ class TypistTest {
         override fun delete() { text = text.dropLast(1) }
         override fun removeBefore(count: Int) { text = text.dropLast(count) }
         override fun textBefore(count: Int) = (text + composing).takeLast(count)
-        val shown get() = text + composing
+        override fun removeAround(before: Int, after: Int) { text = text.dropLast(before); rest = rest.drop(after) }
+        override fun textAfter(count: Int) = rest.take(count)
+        val shown get() = text + composing + rest
     }
 
     private val field = Fake()
@@ -132,6 +134,37 @@ class TypistTest {
     @Test fun apostrophesStayInTheWord() {
         keys("don't")
         assertEquals("don't", typist.word)
+    }
+
+    @Test fun replacesTheWordAroundTheCursor() {
+        field.text = "say helo"
+        field.rest = "o there"
+        typist.replace(4, 1, "hello", space = false)
+        assertEquals("say hello", field.text)
+        assertEquals(" there", field.rest)
+        assertEquals(listOf("hello"), words)
+        // At the end of the text it is like any other suggestion: a space, which punctuation takes the place of.
+        field.rest = ""
+        typist.replace(5, 0, "hullo", space = true)
+        keys(".")
+        assertEquals("say hullo.", field.shown)
+    }
+
+    @Test fun lettersInFrontOfAWordMayBePartOfIt() {
+        field.rest = "ello"
+        keys("h")
+        assertEquals(true, typist.joined)
+        assertEquals("hello", field.shown)
+        // Moving on leaves no word "h" to learn.
+        typist.finish()
+        assertEquals(emptyList<String>(), words)
+        // A space makes it a word of its own, corrected as usual.
+        field.text = ""
+        field.rest = "cat"
+        keys("teh ")
+        assertEquals("the cat", field.shown)
+        assertEquals(listOf("the"), words)
+        assertEquals(false, typist.joined)
     }
 
     @Test fun plainFieldsGetPlainText() {

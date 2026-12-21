@@ -2,6 +2,7 @@ package dev.sifi11.ditherkeyboard
 
 import dev.sifi11.ditherkeyboard.keys.Arrangement
 import dev.sifi11.ditherkeyboard.keys.Geometry
+import dev.sifi11.ditherkeyboard.typing.Added
 import dev.sifi11.ditherkeyboard.typing.Context
 import dev.sifi11.ditherkeyboard.typing.Dictionary
 import dev.sifi11.ditherkeyboard.typing.LanguageModel
@@ -11,6 +12,7 @@ import dev.sifi11.ditherkeyboard.typing.Suggester
 import dev.sifi11.ditherkeyboard.typing.Tap
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -92,6 +94,34 @@ class SuggesterTest {
         personal.forget("Kwamehli")
         assertTrue(own.suggest("kwa", before).none { it.text == "Kwamehli" })
         assertTrue("Kwamehli" !in own.predict(before))
+    }
+
+    @Test fun takesAddedWords() {
+        val own = Suggester(dictionary, slips, model)
+        assertFalse(own.knows("zorblatt"))
+        val before = own.correction("zorblqtt")
+        own.added = listOf("Zorblatt", "GitHub", "Rust")
+        assertTrue(own.knows("zorblatt"))
+        assertTrue(own.suggest("zorb").any { it.text == "Zorblatt" })
+        assertTrue(before != "Zorblatt")
+        assertEquals("Zorblatt", own.correction("zorblqtt"))
+        // They are left alone, but for their capitals.
+        assertNull(own.correction("Zorblatt"))
+        assertEquals("Zorblatt", own.correction("zorblatt"))
+        assertEquals("GitHub", own.correction("Github"))
+        // A plain word with the same letters stays plain.
+        assertNull(own.correction("rust"))
+        assertNull(own.correction("Rust"))
+        own.added = emptyList()
+        assertTrue(own.suggest("zorb").none { it.text == "Zorblatt" })
+    }
+
+    @Test fun onlyAddsWhatCanBeTyped() {
+        assertEquals("Zorblatt", Added.word(" Zorblatt "))
+        assertEquals("y'all", Added.word("y’all"))
+        for (w in listOf("", "a", "two words", "mp3", "'tis", "x".repeat(25))) assertNull(w, Added.word(w))
+        assertEquals(listOf("Apple", "zed"), Added.with(listOf("apple", "zed"), "Apple"))
+        assertEquals(listOf("zed"), Added.without(listOf("Apple", "zed"), "apple"))
     }
 
     @Test fun neverSuggestsUnratedWords() {

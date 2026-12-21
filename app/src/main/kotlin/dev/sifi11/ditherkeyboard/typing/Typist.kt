@@ -11,7 +11,10 @@ interface Editor {
     /** One press of backspace: the selection, or whatever is before the cursor. */
     fun delete()
     fun removeBefore(count: Int)
+    /** Removes text on both sides of the cursor. */
+    fun removeAround(before: Int, after: Int)
     fun textBefore(count: Int): String
+    fun textAfter(count: Int): String
 }
 
 /**
@@ -47,6 +50,10 @@ class Typist(private val editor: Editor) {
     var swiped = false
         private set
 
+    /** [word] was started right in front of another, so the two may be one word being mended. */
+    var joined = false
+        private set
+
     /** Forgets everything, for a new field or a moved cursor. Edits nothing. */
     fun reset() {
         clear()
@@ -58,15 +65,17 @@ class Typist(private val editor: Editor) {
     /** Ends the word in progress without correcting it. */
     fun finish() {
         val typed = word
+        val whole = !joined
         if (typed.isNotEmpty()) editor.finish()
         reset()
-        if (typed.isNotEmpty()) onWord(typed)
+        if (typed.isNotEmpty() && whole) onWord(typed)
     }
 
     private fun clear() {
         word = ""
         taps = emptyList()
         swiped = false
+        joined = false
     }
 
     /** Types [text]. [tap] is where its key was touched. */
@@ -80,6 +89,7 @@ class Typist(private val editor: Editor) {
         // Tapping a letter after a swiped word starts the next one. An apostrophe goes on with it.
         if (swiped && letter) if (c == '\'') swiped = false else end(" ", correcting = false)
         if (letter && composes && (word.isNotEmpty() || startsWord())) {
+            if (word.isEmpty()) joined = editor.textAfter(1).firstOrNull()?.isLetter() == true
             word += text
             taps = taps + tap
             editor.compose(word)
@@ -152,6 +162,16 @@ class Typist(private val editor: Editor) {
         reset()
         editor.commit("$text ")
         picked = true
+        onWord(text)
+    }
+
+    /** Puts [text] in place of the finished word around the cursor, which has [before] letters before it and [after] after. */
+    fun replace(before: Int, after: Int, text: String, space: Boolean) {
+        if (word.isNotEmpty()) editor.finish()
+        reset()
+        editor.removeAround(before, after)
+        editor.commit(if (space) "$text " else text)
+        picked = space
         onWord(text)
     }
 
