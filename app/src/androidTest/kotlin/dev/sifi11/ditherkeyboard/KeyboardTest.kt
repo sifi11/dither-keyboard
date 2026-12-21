@@ -17,6 +17,7 @@ import design.dither.theme.ThemeMode
 import dev.sifi11.ditherkeyboard.data.TerminalRow
 import dev.sifi11.ditherkeyboard.launcher.Look
 import java.io.File
+import kotlin.concurrent.thread
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -55,7 +56,7 @@ class KeyboardTest {
         device.executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
         device.executeShellCommand("ime enable $ime")
         device.executeShellCommand("ime set $ime")
-        set { settings.mode = "DARK"; settings.palette = "SLATE"; settings.terminalRow = TerminalRow.Auto.name; settings.numberRow = false; settings.dictation = false; settings.kept = ""; settings.predictions = true; settings.learns = true; DitherKeyboardApp.instance.learned.clear() }
+        set { settings.mode = "DARK"; settings.palette = "SLATE"; settings.terminalRow = TerminalRow.Auto.name; settings.numberRow = false; settings.dictation = false; settings.kept = ""; settings.predictions = true; settings.learns = true; settings.swipe = true; DitherKeyboardApp.instance.learned.clear() }
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         field().click()
         key("Space")
@@ -75,6 +76,25 @@ class KeyboardTest {
         tap("Space")
         tap("Space")
         expect("Tehe. ")
+    }
+
+    @Test fun swipesWords() {
+        type("teh")
+        // Swipes are read once the word list has loaded.
+        assertNotNull("no suggestion", look(By.text("The")))
+        tap("Space")
+        swipe("hello")
+        expect("The hello")
+        swipe("world", shot = "swipe")
+        expect("The hello world")
+        tap("Delete")
+        expect("The hello ")
+        // With swiping off, sliding only moves to another key.
+        set { settings.swipe = false }
+        device.pressBack()
+        field().click()
+        swipe("we")
+        expect("The hello e")
     }
 
     @Test fun predictsAndLearns() {
@@ -286,6 +306,21 @@ class KeyboardTest {
         val key = look(By.desc(java.util.regex.Pattern.compile("[$c${c.uppercase()}]"))) ?: throw AssertionError("no key for $c")
         val at = key.visibleCenter
         device.click(at.x, at.y)
+        device.waitForIdle()
+    }
+
+    /** Slides a finger over the letters of [word], taking a picture on the way if [shot] names one. */
+    private fun swipe(word: String, shot: String? = null) {
+        val stops = word.map { c ->
+            (look(By.desc(java.util.regex.Pattern.compile("[$c${c.uppercase()}]"))) ?: throw AssertionError("no key for $c")).visibleCenter
+        }
+        val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+        val camera = if (shot != null && dir != null) thread {
+            Thread.sleep(500)
+            device.takeScreenshot(File(dir, "$shot.png"))
+        } else null
+        device.swipe(stops.toTypedArray(), 40)
+        camera?.join()
         device.waitForIdle()
     }
 

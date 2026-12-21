@@ -43,6 +43,10 @@ class Typist(private val editor: Editor) {
     private var spaced = false
     private var picked = false
 
+    /** [word] was swiped, so it is a whole word already. */
+    var swiped = false
+        private set
+
     /** Forgets everything, for a new field or a moved cursor. Edits nothing. */
     fun reset() {
         clear()
@@ -62,6 +66,7 @@ class Typist(private val editor: Editor) {
     private fun clear() {
         word = ""
         taps = emptyList()
+        swiped = false
     }
 
     /** Types [text]. [tap] is where its key was touched. */
@@ -72,6 +77,8 @@ class Typist(private val editor: Editor) {
         undo = null
         spaced = false
         picked = false
+        // Tapping a letter after a swiped word starts the next one. An apostrophe goes on with it.
+        if (swiped && letter) if (c == '\'') swiped = false else end(" ", correcting = false)
         if (letter && composes && (word.isNotEmpty() || startsWord())) {
             word += text
             taps = taps + tap
@@ -81,6 +88,18 @@ class Typist(private val editor: Editor) {
         // The space a suggestion brought goes before punctuation that hugs the word.
         if (afterPick && c != null && c in HUGGING && editor.textBefore(1) == " ") editor.removeBefore(1)
         end(text, correcting = c != null && c in HUGGING)
+    }
+
+    /** Puts in a swiped word, which stays in progress so another can take its place. Spaces itself from what is before it. */
+    fun swipe(text: String) {
+        if (word.isNotEmpty()) end(" ", correcting = true) else if (needsSpace()) editor.commit(" ")
+        undo = null
+        spaced = false
+        picked = false
+        word = text
+        taps = List(text.length) { null }
+        swiped = true
+        editor.compose(text)
     }
 
     fun space() {
@@ -111,6 +130,11 @@ class Typist(private val editor: Editor) {
                 editor.commit(back.typed + back.after)
                 onKept(back.typed)
             }
+            // A swipe that went wrong is wrong as a whole.
+            swiped -> {
+                clear()
+                editor.commit("")
+            }
             word.isNotEmpty() -> {
                 word = word.dropLast(1)
                 taps = taps.dropLast(1)
@@ -133,7 +157,7 @@ class Typist(private val editor: Editor) {
 
     private fun end(after: String, correcting: Boolean) {
         val typed = word
-        val fix = if (typed.isNotEmpty() && correcting) correct(typed) else null
+        val fix = if (typed.isNotEmpty() && correcting && !swiped) correct(typed) else null
         clear()
         if (fix != null && fix != typed) {
             editor.commit(fix + after)
@@ -151,7 +175,14 @@ class Typist(private val editor: Editor) {
         return !before.isLetterOrDigit() && before !in "@#_/\\.'’&~$"
     }
 
+    private fun needsSpace(): Boolean {
+        val before = editor.textBefore(1).lastOrNull() ?: return false
+        return !before.isWhitespace() && before !in OPENING
+    }
+
     private companion object {
         const val HUGGING = ".,!?;:"
+        /** What a word follows without a space. */
+        const val OPENING = "([{<\"'“‘@#/\\_-~"
     }
 }

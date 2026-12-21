@@ -46,6 +46,8 @@ class Settings(context: Context) {
      */
     var dictation by bool("superwhisper", false)
 
+    /** Slide from letter to letter to type a word. */
+    var swipe by bool("swipe", true)
     var suggestions by bool("suggestions", true)
     var autocorrect by bool("autocorrect", true)
     var autoCapitals by bool("autoCapitals", true)

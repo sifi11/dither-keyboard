@@ -1,5 +1,7 @@
 package dev.sifi11.ditherkeyboard.keys
 
+import dev.sifi11.ditherkeyboard.typing.Point
+
 /** A key and the cell it owns, in pixels. The drawn cap is smaller than the cell; touches use all of it. */
 data class PlacedKey(val key: Key, val left: Float, val top: Float, val right: Float, val bottom: Float) {
     val centerX get() = (left + right) / 2
@@ -38,6 +40,16 @@ object Geometry {
         }
         return best
     }
+
+    /** Where a touch on the letters is, counted as [centres] counts. Null when [keys] has no letters. */
+    fun point(keys: List<PlacedKey>, x: Float, y: Float): Point? {
+        // The top row is always full, so its first letter is the origin.
+        val first = keys.firstOrNull { isLetter(it.key) } ?: return null
+        return Point((x - first.centerX) / (first.right - first.left), (y - (first.top + first.bottom) / 2) / (first.bottom - first.top))
+    }
+
+    /** Swipes start on these. */
+    fun isLetter(key: Key) = (key.action as? Action.Text)?.text?.singleOrNull()?.let { it in 'a'..'z' } == true
 
     /** Where the middle of each letter is, counted in keys across and rows down. */
     fun centres(arrangement: Arrangement): Map<Char, Pair<Float, Float>> {

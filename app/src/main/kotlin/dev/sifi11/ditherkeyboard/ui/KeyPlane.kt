@@ -101,6 +101,9 @@ private class Touch(var index: Int, val x: Float, val y: Float) {
     var dragged = false
     var slid = false
     var done = false
+    /** Where the finger has been, while it could be swiping. */
+    val path = arrayListOf(Offset(x, y))
+    var swiping = false
 }
 
 /**
@@ -121,6 +124,7 @@ fun KeyPlane(rows: List<List<Key>>, height: Dp, state: KeyboardState, settings: 
         val view = LocalView.current
         val still = LocalReduceMotion.current
         val act by rememberUpdatedState(actions)
+        val trail = remember(placed, still) { with(density) { Trail(constraints.maxWidth, height.roundToPx(), fineCellPx(), 9.dp.toPx(), still) } }
         val shifted = state.shift != Shift.Off
 
         fun buzz(kind: Int) {
@@ -128,7 +132,7 @@ fun KeyPlane(rows: List<List<Key>>, height: Dp, state: KeyboardState, settings: 
         }
 
         Box(
-            Modifier.fillMaxWidth().height(height).pointerInput(placed, still) {
+            Modifier.fillMaxWidth().height(height).pointerInput(placed, still, trail) {
                 val touches = LinkedHashMap<PointerId, Touch>()
                 val slop = 12.dp.toPx()
                 val step = 9.dp.toPx()
@@ -141,6 +145,31 @@ fun KeyPlane(rows: List<List<Key>>, height: Dp, state: KeyboardState, settings: 
                         scope.launch {
                             if (on) glow[index].snapTo(1f)
                             else glow[index].animateTo(0f, tween(if (still) 0 else Durations.EXIT * 2, easing = LinearEasing))
+                        }
+                    }
+
+                    /** Lights a key a swipe passes over, which dissolves behind it. */
+                    fun pass(index: Int) {
+                        if (!still) scope.launch {
+                            glow[index].snapTo(1f)
+                            glow[index].animateTo(0f, tween(Durations.EXIT * 2, easing = LinearEasing))
+                        }
+                    }
+
+                    fun swipes(touch: Touch) = state.swipes && !state.ctrl && !state.alt && Geometry.isLetter(placed[touch.index].key)
+
+                    fun swipe(touch: Touch, at: Offset) {
+                        if (!touch.swiping) {
+                            touch.swiping = true
+                            touch.job?.cancel()
+                            light(touch.index, false)
+                            touch.path.forEach(trail::to)
+                        }
+                        trail.to(at)
+                        val next = Geometry.at(placed, at.x, at.y)
+                        if (next >= 0 && next != touch.index) {
+                            touch.index = next
+                            if (Geometry.isLetter(placed[next].key)) pass(next)
                         }
                     }
 
@@ -181,6 +210,11 @@ fun KeyPlane(rows: List<List<Key>>, height: Dp, state: KeyboardState, settings: 
                         if (touch.done) return
                         touch.done = true
                         touch.job?.cancel()
+                        if (touch.swiping) {
+                            trail.lift()
+                            act.swipe(touch.path.mapNotNull { Geometry.point(placed, it.x, it.y) })
+                            return
+                        }
                         light(touch.index, false)
                         val picked = choices
                         choices = null
@@ -195,13 +229,13 @@ fun KeyPlane(rows: List<List<Key>>, height: Dp, state: KeyboardState, settings: 
                     fun cancel(touch: Touch) {
                         touch.done = true
                         touch.job?.cancel()
-                        light(touch.index, false)
+                        if (touch.swiping) trail.lift() else light(touch.index, false)
                         choices = null
                     }
 
                     fun down(id: PointerId, at: Offset) {
                         // Rolling onto the next key before lifting the last: the earlier letter goes first.
-                        touches.values.toList().forEach { if (placed[it.index].key.action is Action.Text || placed[it.index].key.action == Action.Space) lift(it) }
+                        touches.values.toList().forEach { if (it.swiping || placed[it.index].key.action is Action.Text || placed[it.index].key.action == Action.Space) lift(it) }
                         val index = Geometry.at(placed, at.x, at.y)
                         if (index < 0) return
                         val touch = Touch(index, at.x, at.y)
@@ -219,7 +253,9 @@ fun KeyPlane(rows: List<List<Key>>, height: Dp, state: KeyboardState, settings: 
                         if (touch.done) return
                         val cell = placed[touch.index]
                         val open = choices
+                        if (open == null && (touch.swiping || swipes(touch))) touch.path += at
                         when {
+                            touch.swiping -> swipe(touch, at)
                             open != null -> {
                                 val selected = ((at.x - open.left) / open.cell).toInt().coerceIn(0, open.options.lastIndex)
                                 if (selected != open.selected) {
@@ -241,8 +277,10 @@ fun KeyPlane(rows: List<List<Key>>, height: Dp, state: KeyboardState, settings: 
                             }
                             cell.key.action is Action.Text -> {
                                 // Slide to a neighbour to fix a miss before lifting. A little drift doesn't count.
-                                val spare = (cell.right - cell.left) * 0.35f
+                                val swipes = swipes(touch)
+                                val spare = (cell.right - cell.left) * if (swipes) 0.2f else 0.35f
                                 val out = at.x < cell.left - spare || at.x > cell.right + spare || at.y < cell.top - spare || at.y > cell.bottom + spare
+                                if (out && swipes) return swipe(touch, at)
                                 val next = if (out) Geometry.at(placed, at.x, at.y) else touch.index
                                 if (next >= 0 && next != touch.index && placed[next].key.action is Action.Text) {
                                     light(touch.index, false)
@@ -265,7 +303,11 @@ fun KeyPlane(rows: List<List<Key>>, height: Dp, state: KeyboardState, settings: 
                                             // An up that arrives already consumed is the system taking the gesture away.
                                             if (change.isConsumed) cancel(it) else lift(it)
                                         }
-                                        change.pressed -> touches[change.id]?.let { move(it, change.position) }
+                                        change.pressed -> touches[change.id]?.let { touch ->
+                                            // Moves since the last frame arrive together; a swipe needs them all.
+                                            change.historical.forEach { if (touch.swiping) move(touch, it.position) }
+                                            move(touch, change.position)
+                                        }
                                     }
                                     change.consume()
                                 }
@@ -274,6 +316,7 @@ fun KeyPlane(rows: List<List<Key>>, height: Dp, state: KeyboardState, settings: 
                     } finally {
                         choices = null
                         held.clear()
+                        trail.lift()
                     }
                 }
             },
@@ -291,6 +334,7 @@ fun KeyPlane(rows: List<List<Key>>, height: Dp, state: KeyboardState, settings: 
                     )
                 }
             }
+            trail.Draw(Dither.intensity > 0f, Modifier.matchParentSize())
             val open = choices
             if (open != null) {
                 Bubble(Modifier.offset { IntOffset(open.left.roundToInt(), open.top.roundToInt()) }) {

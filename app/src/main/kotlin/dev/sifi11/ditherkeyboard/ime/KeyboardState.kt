@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.sifi11.ditherkeyboard.keys.Action
 import dev.sifi11.ditherkeyboard.keys.Page
+import dev.sifi11.ditherkeyboard.typing.Point
 import dev.sifi11.ditherkeyboard.typing.Suggestion
 import dev.sifi11.ditherkeyboard.typing.Tap
 
@@ -80,6 +81,8 @@ class KeyboardState {
     var predicting by mutableStateOf(false)
     /** The user asked for the tools instead of predictions. */
     var tools by mutableStateOf(false)
+    /** Sliding over the letters types a word. */
+    var swipes by mutableStateOf(false)
     var offersSwitch by mutableStateOf(false)
 }
 
@@ -87,6 +90,8 @@ class KeyboardState {
 interface KeyboardActions {
     /** [tap] is where the key was touched, when it was. */
     fun press(action: Action, tap: Tap? = null)
+    /** Types the word swiped along [path], in keys across and rows down. */
+    fun swipe(path: List<Point>)
     /** Types exactly [text], whatever shift says. */
     fun type(text: String)
     fun emoji(text: String)

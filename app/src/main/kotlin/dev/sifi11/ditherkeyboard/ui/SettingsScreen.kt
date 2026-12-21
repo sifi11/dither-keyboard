@@ -116,6 +116,7 @@ fun SettingsScreen(s: Settings, link: LauncherLink, learned: Learned, setup: Set
             item { SegmentedTabs(listOf("In terminals", "Always", "Never"), s.terminalRowValue.ordinal, { s.terminalRow = TerminalRow.entries[it].name }) }
 
             item { SectionHeader("Typing") }
+            item { Toggle("Swipe typing", "Slide from letter to letter to type an English word", s.swipe) { s.swipe = it } }
             item { Toggle("Suggestions", "English words above the keys", s.suggestions) { s.suggestions = it } }
             if (s.suggestions) item { Toggle("Next words", "Suggest what comes next after each word", s.predictions) { s.predictions = it } }
             item { Toggle("Autocorrect", "Backspace takes a correction back", s.autocorrect) { s.autocorrect = it } }
