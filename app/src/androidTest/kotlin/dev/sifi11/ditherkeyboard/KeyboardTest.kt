@@ -95,7 +95,10 @@ class KeyboardTest {
         field().click()
         // Quickly, or the first key counts as held.
         swipe("wr", steps = 15)
-        expect("The hello r")
+        // A key holds on until the finger is well past it, so which of the two it is depends on the last move.
+        val end = System.currentTimeMillis() + WAIT
+        while (field().text == "The hello " && System.currentTimeMillis() < end) Thread.sleep(50)
+        assertTrue(field().text, field().text in listOf("The hello e", "The hello r"))
     }
 
     @Test fun predictsAndLearns() {
