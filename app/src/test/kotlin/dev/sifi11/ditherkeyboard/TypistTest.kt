@@ -1,6 +1,7 @@
 package dev.sifi11.ditherkeyboard
 
 import dev.sifi11.ditherkeyboard.typing.Editor
+import dev.sifi11.ditherkeyboard.typing.Tap
 import dev.sifi11.ditherkeyboard.typing.Typist
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -20,10 +21,14 @@ class TypistTest {
 
     private val field = Fake()
     private val kept = ArrayList<String>()
+    private val words = ArrayList<String>()
+    private var erased = 0
     private val typist = Typist(field).apply {
         composes = true
         correct = { mapOf("teh" to "the", "nd" to "and", "com" to "come")[it] }
         onKept = { kept += it }
+        onWord = { words += it }
+        onErase = { erased++ }
     }
 
     private fun keys(text: String) = text.forEach { if (it == ' ') typist.space() else typist.type(it.toString()) }
@@ -40,6 +45,27 @@ class TypistTest {
         assertEquals(listOf("teh"), kept)
         typist.backspace()
         assertEquals("teh", field.shown)
+    }
+
+    @Test fun tellsOfFinishedWords() {
+        keys("teh cat, 2nd ")
+        typist.pick("hello")
+        keys("sat")
+        typist.finish()
+        assertEquals(listOf("the", "cat", "hello", "sat"), words)
+        assertEquals(0, erased)
+        typist.backspace()
+        assertEquals(1, erased)
+    }
+
+    @Test fun tapsFollowTheLetters() {
+        typist.type("a", Tap(0.1f, 0f))
+        typist.type("b")
+        typist.type("c", Tap(0.3f, 0f))
+        typist.backspace()
+        assertEquals(listOf(Tap(0.1f, 0f), null), typist.taps)
+        typist.space()
+        assertEquals(emptyList<Tap?>(), typist.taps)
     }
 
     @Test fun backspaceShortensTheWord() {

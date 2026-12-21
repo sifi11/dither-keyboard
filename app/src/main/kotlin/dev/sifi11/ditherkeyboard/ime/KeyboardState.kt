@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import dev.sifi11.ditherkeyboard.keys.Action
 import dev.sifi11.ditherkeyboard.keys.Page
 import dev.sifi11.ditherkeyboard.typing.Suggestion
+import dev.sifi11.ditherkeyboard.typing.Tap
 
 enum class Shift { Off, Once, Lock }
 
@@ -75,17 +76,24 @@ class KeyboardState {
     var alt by mutableStateOf(false)
     var selecting by mutableStateOf(false)
     var suggestions by mutableStateOf<List<Suggestion>>(emptyList())
+    /** [suggestions] are for the next word, not one being typed. */
+    var predicting by mutableStateOf(false)
+    /** The user asked for the tools instead of predictions. */
+    var tools by mutableStateOf(false)
     var offersSwitch by mutableStateOf(false)
 }
 
 /** What the keyboard can be asked to do. */
 interface KeyboardActions {
-    fun press(action: Action)
+    /** [tap] is where the key was touched, when it was. */
+    fun press(action: Action, tap: Tap? = null)
     /** Types exactly [text], whatever shift says. */
     fun type(text: String)
     fun emoji(text: String)
     fun moveCursor(by: Int)
     fun pick(text: String)
+    /** Unlearns a suggested word. */
+    fun forget(text: String)
     fun copy()
     fun paste()
     fun selectAll()

@@ -69,11 +69,12 @@ class LayoutsTest {
         assertEquals("q", placed[Geometry.at(placed, 0f, -20f)].key.label)
     }
 
-    @Test fun neighboursAreMutualAndClose() {
-        val near = Geometry.neighbours(Arrangement.QWERTY)
-        assertTrue('q' to 'w' in near && 'g' to 'h' in near && 's' to 'w' in near)
-        assertTrue('q' to 'p' !in near && 'a' to 'l' !in near)
-        assertTrue(near.all { (a, b) -> b to a in near })
+    @Test fun centresFollowTheRows() {
+        val at = Geometry.centres(Arrangement.QWERTY)
+        assertEquals(26, at.size)
+        assertEquals(1f, at.getValue('w').first - at.getValue('q').first)
+        // The second row sits half a key in.
+        assertEquals(0.5f to 1f, at.getValue('a'))
     }
 
     @Test fun emojiAreUniqueWithinACategory() {

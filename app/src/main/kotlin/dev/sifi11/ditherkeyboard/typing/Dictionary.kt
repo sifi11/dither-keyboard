@@ -28,8 +28,28 @@ class Dictionary(words: List<Pair<String, Int>>) {
 
     val size get() = words.size
 
-    /** A dictionary word near what was typed. [cost] is how far off; [whole] is false when it only starts that way. */
-    data class Match(val word: String, val frequency: Int, val cost: Float, val whole: Boolean, val score: Float)
+    /** The word at [index], as the list writes it. */
+    fun word(index: Int) = words[index]
+    fun folded(index: Int) = folded[index]
+    fun frequency(index: Int) = frequency[index]
+
+    /** Where [word] is, by its exact spelling if the list has it, or else its most common one. -1 if it has neither. */
+    fun index(word: String, spelling: Boolean = true): Int {
+        val f = fold(word)
+        var i = folded.binarySearch(f)
+        if (i < 0) return -1
+        while (i > 0 && folded[i - 1] == f) i--
+        var best = i
+        while (i < folded.size && folded[i] == f) {
+            if (spelling && words[i] == word) return i
+            if (frequency[i] > frequency[best]) best = i
+            i++
+        }
+        return best
+    }
+
+    /** A dictionary word near what was typed, at [index] in the list. [cost] is how far off; [whole] is false when it only starts that way. */
+    data class Match(val index: Int, val word: String, val frequency: Int, val cost: Float, val whole: Boolean, val score: Float)
 
     /** Every spelling whose folded form is exactly [typed]'s. */
     fun exact(typed: String): List<String> {
@@ -42,14 +62,13 @@ class Dictionary(words: List<Pair<String, Int>>) {
         return out
     }
 
-    /** The best [limit] words for [typed], best first. */
-    fun search(typed: String, neighbours: Set<Pair<Char, Char>>, limit: Int = 6): List<Match> {
+    /** The best [limit] words for [typed] going by spelling and how common they are, best first. */
+    fun search(typed: String, slips: Slips, taps: List<Tap?> = emptyList(), limit: Int = 6): List<Match> {
         val t = fold(typed)
         val n = t.length
         if (n == 0 || n > MAX_LENGTH) return emptyList()
         val max = limitFor(n)
-        val near = BooleanArray(128 * 128)
-        for ((a, b) in neighbours) if (a.code < 128 && b.code < 128) near[a.code * 128 + b.code] = true
+        val slip = slips.costs(t, taps)
 
         val rows = Array(MAX_LENGTH + 2) { FloatArray(n + 1) }
         for (j in 1..n) rows[0][j] = rows[0][j - 1] + extra(t, j - 1)
@@ -79,11 +98,7 @@ class Dictionary(words: List<Pair<String, Int>>) {
                 var lowest = row[0]
                 for (j in 1..n) {
                     val k = t[j - 1]
-                    var v = above[j - 1] + when {
-                        k == c -> 0f
-                        k.code < 128 && c.code < 128 && near[k.code * 128 + c.code] -> NEAR
-                        else -> FAR
-                    } + if (k != c && d == 0 && j == 1) FIRST else 0f
+                    var v = above[j - 1] + (if (k == c) 0f else if (c.code < 128) slip[(j - 1) * 128 + c.code] else Slips.FAR) + if (k != c && d == 0 && j == 1) FIRST else 0f
                     v = min(v, above[j] + missing(w, d))
                     v = min(v, row[j - 1] + extra(t, j - 1))
                     if (d > 0 && j > 1 && k == w[d - 1] && t[j - 2] == c && k != c) v = min(v, rows[d - 1][j - 2] + SWAP)
@@ -108,8 +123,8 @@ class Dictionary(words: List<Pair<String, Int>>) {
             val left = w.length - n
             val common255 = frequency[i] / 255f
             val match = when {
-                whole <= max -> Match(words[i], frequency[i], whole, true, common255 - whole * 0.9f)
-                left > 0 && n > 1 && start <= COMPLETION -> Match(words[i], frequency[i], start, false, common255 - 0.12f - start * 1.2f - left * 0.015f)
+                whole <= max -> Match(i, words[i], frequency[i], whole, true, common255 - whole * 0.9f)
+                left > 0 && start <= COMPLETION -> Match(i, words[i], frequency[i], start, false, common255 - 0.12f - start * 1.2f - left * 0.015f)
                 else -> continue
             }
             if (best.size < limit || match.score > best.last().score) {
@@ -123,8 +138,6 @@ class Dictionary(words: List<Pair<String, Int>>) {
 
     companion object {
         const val MAX_LENGTH = 24
-        private const val NEAR = 0.6f
-        private const val FAR = 1f
         private const val SWAP = 0.5f
         private const val FIRST = 0.3f
         private const val COMPLETION = 0.6f
@@ -138,7 +151,7 @@ class Dictionary(words: List<Pair<String, Int>>) {
         }
 
         /** The cost of a letter in the word that wasn't typed. Apostrophes are nearly free, and so is the second of a double. */
-        private fun missing(w: String, i: Int) = if (w[i] == '\'') 0.15f else if (i > 0 && w[i - 1] == w[i]) 0.45f else 0.8f
+        private fun missing(w: String, i: Int) = if (w[i] == '\'') 0.15f else if (i > 0 && w[i - 1] == w[i]) 0.3f else 0.8f
 
         /** The cost of a typed letter the word doesn't have. */
         private fun extra(t: String, i: Int) = if (i > 0 && t[i - 1] == t[i]) 0.45f else 0.8f
