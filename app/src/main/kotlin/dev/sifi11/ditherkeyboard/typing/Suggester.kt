@@ -16,6 +16,7 @@ class Suggester(
     private val model: LanguageModel? = null,
     private val personal: Personal = Personal(),
     private val weights: Weights = Weights(),
+    private val swiper: Swiper? = null,
 ) {
     /** Balances the evidence, in natural logarithms of probability. Tuned on simulated typing of text the model was not built from. */
     data class Weights(
@@ -30,6 +31,8 @@ class Suggester(
         /** How much a word counts for less when it isn't finished, or is two words run together. */
         val unfinished: Float = 1f,
         val split: Float = 5f,
+        /** How much one unit of [Swiper.Match.cost] counts against a word. */
+        val swipe: Float = 60f,
     )
 
     /** Words the user put back after a correction, in lower case. They are left alone from then on. */
@@ -69,6 +72,20 @@ class Suggester(
             if (out.size < SHOWN && word !in out) out[word] = Suggestion(word)
         }
         return out.values.toList()
+    }
+
+    /** The words a swipe along [path] could have been, likeliest first. */
+    fun swipe(path: List<Point>, context: Context = Context()): List<String> {
+        val swiper = swiper ?: return emptyList()
+        val before = Before(context)
+        val scores = HashMap<String, Float>()
+        fun offer(word: String, score: Float) {
+            if (score > (scores[word] ?: Float.NEGATIVE_INFINITY)) scores[word] = score
+        }
+        for (m in swiper.match(dictionary, path, SWIPED)) offer(dictionary.word(m.index), ln(before.chance(m.index)) - weights.swipe * m.cost)
+        val own = own()
+        for (m in swiper.match(own, path, SHOWN)) offer(own.word(m.index), ln(before.chance(own.folded(m.index))) - weights.swipe * m.cost)
+        return scores.entries.sortedByDescending { it.value }.take(SHOWN).map { it.key }
     }
 
     /** The words most likely to come next. */
@@ -204,6 +221,8 @@ class Suggester(
         private const val SHOWN = 3
         /** How many words near the typed one are worth weighing. */
         private const val SEARCHED = 40
+        /** How many words near a swipe are. */
+        private const val SWIPED = 60
         /** How common both halves of a split must be, and how common the user's own words count as in a search. */
         private const val COMMON = 100
         private const val OWN = 150

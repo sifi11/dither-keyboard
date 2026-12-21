@@ -47,6 +47,38 @@ class TypistTest {
         assertEquals("teh", field.shown)
     }
 
+    @Test fun swipedWordsSpaceThemselves() {
+        typist.swipe("hello")
+        typist.swipe("world")
+        assertEquals("hello world", field.shown)
+        keys(".")
+        typist.swipe("teh")
+        keys("a ")
+        // A swiped word is never corrected, and a letter after it starts the next.
+        assertEquals("hello world. teh a ", field.shown)
+        assertEquals(listOf("hello", "world", "teh", "a"), words)
+    }
+
+    @Test fun swipingFinishesTheTypedWord() {
+        keys("teh")
+        typist.swipe("dog")
+        keys("'s")
+        assertEquals("the dog's", field.shown)
+        keys(" (")
+        typist.swipe("yes")
+        assertEquals("the dog's (yes", field.shown)
+    }
+
+    @Test fun backspaceTakesASwipeBackWhole() {
+        typist.swipe("hello")
+        typist.swipe("world")
+        typist.backspace()
+        assertEquals("hello ", field.shown)
+        typist.swipe("there")
+        typist.pick("three")
+        assertEquals("hello three ", field.shown)
+    }
+
     @Test fun tellsOfFinishedWords() {
         keys("teh cat, 2nd ")
         typist.pick("hello")

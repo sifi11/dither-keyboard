@@ -27,9 +27,11 @@ import dev.sifi11.ditherkeyboard.keys.Geometry
 import dev.sifi11.ditherkeyboard.keys.Page
 import dev.sifi11.ditherkeyboard.typing.Context
 import dev.sifi11.ditherkeyboard.typing.Editor
+import dev.sifi11.ditherkeyboard.typing.Point
 import dev.sifi11.ditherkeyboard.typing.Slips
 import dev.sifi11.ditherkeyboard.typing.Suggester
 import dev.sifi11.ditherkeyboard.typing.Suggestion
+import dev.sifi11.ditherkeyboard.typing.Swiper
 import dev.sifi11.ditherkeyboard.typing.Tap
 import dev.sifi11.ditherkeyboard.typing.Typist
 import dev.sifi11.ditherkeyboard.ui.Keyboard
@@ -60,6 +62,8 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
     private var suggester: Suggester? = null
     private var suggesterFor: Arrangement? = null
     private var suggesting: Job? = null
+    /** What the last swipe could have been, likeliest first. */
+    private var swiped = emptyList<String>()
     /** The words before the one in progress, as of the last [refreshSuggestions]. */
     private var context = Context()
 
@@ -136,7 +140,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         state.selecting = info.initialSelStart != info.initialSelEnd
         link.refresh()
         state.offersSwitch = shouldOfferSwitchingToNextInputMethod()
-        typist.composes = field.suggests && (settings.suggestions || settings.autocorrect)
+        typist.composes = field.suggests && (settings.suggestions || settings.autocorrect || settings.swipe)
         typist.autoPeriod = settings.autoPeriod && field.suggests
         if (!restarting) {
             manualShift = false
@@ -144,6 +148,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         }
         refreshCapitals()
         state.tools = false
+        state.swipes = false
         if (typist.composes) loadSuggester()
         refreshSuggestions()
     }
@@ -222,6 +227,24 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         if (state.shift == Shift.Once) state.shift = Shift.Off
         // An apostrophe is nearly always followed by more of the word.
         if (text == "'" && state.page != Page.Letters) state.page = Page.Letters
+        refreshSuggestions()
+    }
+
+    override fun swipe(path: List<Point>) {
+        quiet()
+        val from = suggester ?: return
+        if (!typist.composes) return
+        // The word in progress, if there is one, ends here and comes before the swiped one.
+        val found = from.swipe(path, Context.of(editor.textBefore(Context.WINDOW)))
+        if (found.isEmpty()) return
+        swiped = found.map(::shifted)
+        // As one edit, so the field doesn't report a cursor from halfway through it.
+        val connection = currentInputConnection
+        connection?.beginBatchEdit()
+        typist.swipe(swiped.first())
+        connection?.endBatchEdit()
+        manualShift = false
+        if (state.shift == Shift.Once) state.shift = Shift.Off
         refreshSuggestions()
     }
 
@@ -329,13 +352,17 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         val ready = suggester
         if (ready != null && suggesterFor == arrangement) {
             ready.kept = settings.list(settings.kept).toSet()
+            state.swipes = settings.swipe
             return
         }
         scope.launch {
             val app = DitherKeyboardApp.instance
             val model = app.model
-            suggester = Suggester(app.dictionary.await(), Slips(Geometry.centres(arrangement)), model.await(), app.learned.personal).also { it.kept = settings.list(settings.kept).toSet() }
+            val centres = Geometry.centres(arrangement)
+            suggester = Suggester(app.dictionary.await(), Slips(centres), model.await(), app.learned.personal, swiper = Swiper(centres)).also { it.kept = settings.list(settings.kept).toSet() }
             suggesterFor = arrangement
+            // The field may have changed while the words loaded.
+            state.swipes = typist.composes && settings.swipe
             refreshSuggestions()
         }
     }
@@ -352,6 +379,10 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
             before.isNotBlank() && !before.last().isLetterOrDigit()
         if (from == null || !typist.composes || !settings.suggestions || word.isEmpty() && !predicts) {
             show(emptyList())
+            return
+        }
+        if (typist.swiped) {
+            show(swiped.map { Suggestion(it) })
             return
         }
         val autocorrect = settings.autocorrect
