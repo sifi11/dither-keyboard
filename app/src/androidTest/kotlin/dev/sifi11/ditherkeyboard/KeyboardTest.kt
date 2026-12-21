@@ -56,7 +56,7 @@ class KeyboardTest {
         device.executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
         device.executeShellCommand("ime enable $ime")
         device.executeShellCommand("ime set $ime")
-        set { settings.mode = "DARK"; settings.palette = "SLATE"; settings.terminalRow = TerminalRow.Auto.name; settings.numberRow = false; settings.dictation = false; settings.kept = ""; settings.predictions = true; settings.learns = true; settings.swipe = true; DitherKeyboardApp.instance.learned.clear() }
+        set { settings.mode = "DARK"; settings.palette = "SLATE"; settings.terminalRow = TerminalRow.Auto.name; settings.numberRow = false; settings.dictation = false; settings.kept = ""; settings.added = ""; settings.autocorrect = true; settings.predictions = true; settings.learns = true; settings.swipe = true; DitherKeyboardApp.instance.learned.clear() }
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         field().click()
         key("Space")
@@ -124,6 +124,72 @@ class KeyboardTest {
         val at = look(By.text("zorblat"))!!.visibleCenter
         device.swipe(at.x, at.y, at.x, at.y, 200)
         assertTrue("the word wasn't forgotten", gone(By.text("zorblat")))
+    }
+
+    @Test fun mendsTheWordUnderTheCursor() {
+        // Left wrong on purpose, then gone back to.
+        set { settings.autocorrect = false }
+        type("definately")
+        tap("Space")
+        expect("Definately ")
+        // At its end.
+        tap("Delete")
+        expect("Definately")
+        assertNotNull("nothing at the end of the word", look(By.text("Definitely")))
+        assertNotNull("the tools are out of reach", look(By.desc("Tools")))
+        // In the middle of it: a letter goes in where the cursor is, and the word is still replaced whole.
+        cursorLeft(4)
+        type("t")
+        expect("Definattely")
+        shot("mend")
+        tapText("Definitely")
+        expect("Definitely ")
+        // In front of it, with more text after: no space is added.
+        type("definately")
+        tap("Space")
+        type("so")
+        expect("Definitely definately so")
+        cursorLeft(13)
+        tapText("definitely")
+        expect("Definitely definitely so")
+    }
+
+    @Test fun typesWhereTheCursorWent() {
+        // The word was still being typed when the cursor moved into it.
+        type("so")
+        cursorLeft(1)
+        type("x")
+        expect("Sxo")
+    }
+
+    @Test fun addsWordsToTheDictionary() {
+        device.pressBack()
+        assertTrue("the keyboard is still there", gone(By.desc("Space")))
+        scrollTo(By.desc("Word to add"))
+        look(By.desc("Word to add"))!!.click()
+        key("Space")
+        type("zorblat")
+        tapText("Add")
+        assertNotNull("nothing says it was added", look(By.text("Added zorblat")))
+        assertEquals("zorblat", settings.added)
+        device.pressBack()
+        assertTrue("the keyboard is still there", gone(By.desc("Space")))
+        scrollTo(By.desc("Remove zorblat"))
+        shot("dictionary")
+        scrollTo(By.desc("Try the keyboard"), down = false)
+        look(By.desc("Try the keyboard"))!!.click()
+        key("Space")
+        type("zorb")
+        tapText("Zorblat")
+        expect("Zorblat ")
+    }
+
+    @Test fun startsSentencesWithACapital() {
+        type("hi")
+        tap("Space")
+        tap("Space")
+        type("yes")
+        expect("Hi. Yes")
     }
 
     @Test fun symbolsHoldsAndCursor() {
@@ -257,6 +323,28 @@ class KeyboardTest {
             if (System.currentTimeMillis() > end) throw AssertionError("Waited too long for $what; the look is ${settings.look}")
             Thread.sleep(50)
         }
+    }
+
+    /** Moves the cursor [by] letters, with the arrows in the terminal row. */
+    private fun cursorLeft(by: Int) {
+        set { settings.terminalRow = TerminalRow.Always.name }
+        repeat(by) { tap("Left") }
+        set { settings.terminalRow = TerminalRow.Never.name }
+        assertTrue("the terminal row is still there", gone(By.desc("Left")))
+    }
+
+    /** Scrolls the settings until [what] is well on screen. */
+    private fun scrollTo(what: BySelector, down: Boolean = true) {
+        val x = device.displayWidth / 2
+        val (from, to) = if (down) 0.7 to 0.4 else 0.4 to 0.7
+        repeat(25) {
+            instrumentation.uiAutomation.clearCache()
+            val at = device.findObject(what)?.visibleCenter
+            if (at != null && at.y < device.displayHeight * 0.85) return
+            device.swipe(x, (device.displayHeight * from).toInt(), x, (device.displayHeight * to).toInt(), 20)
+            device.waitForIdle()
+        }
+        throw AssertionError("$what never scrolled into view")
     }
 
     private fun tapText(text: String) {

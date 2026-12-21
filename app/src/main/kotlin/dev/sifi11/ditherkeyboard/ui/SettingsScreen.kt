@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,14 +29,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import design.dither.components.CircleIconButton
+import design.dither.components.CircleSize
 import design.dither.components.DitherChip
 import design.dither.components.DitherSwitch
 import design.dither.components.ListRow
@@ -57,6 +65,7 @@ import dev.sifi11.ditherkeyboard.keys.Arrangement as Letters
 import dev.sifi11.ditherkeyboard.launcher.LauncherLink
 import dev.sifi11.ditherkeyboard.launcher.Look
 import dev.sifi11.ditherkeyboard.launcher.Update
+import dev.sifi11.ditherkeyboard.typing.Added
 
 private val modes = listOf("Auto" to ThemeMode.SYSTEM, "Light" to ThemeMode.LIGHT, "Soft" to ThemeMode.SOFT, "White" to ThemeMode.WHITE, "Dark" to ThemeMode.DARK, "Black" to ThemeMode.BLACK)
 private val heights = listOf("Short" to 48f, "Normal" to 54f, "Tall" to 60f)
@@ -139,10 +148,19 @@ fun SettingsScreen(s: Settings, link: LauncherLink, learned: Learned, setup: Set
             }
             item { Toggle("Learn from your typing", "Your words and phrases, kept on this phone. Hold a suggestion to forget it", s.learns) { s.learns = it } }
             if (learned.size > 0 || s.kept.isNotEmpty() || s.recentEmoji.isNotEmpty()) item {
-                ListRow("Forget what it learned", supporting = "${learned.size} words you use, ${s.list(s.kept).size} kept from correction, and recent emoji", onClick = {
+                ListRow("Forget what it learned", supporting = "${learned.size} words you use, ${s.list(s.kept).size} kept from correction, and recent emoji. Words you added stay", onClick = {
                     learned.clear()
                     s.kept = ""
                     s.recentEmoji = ""
+                })
+            }
+
+            val added = s.list(s.added)
+            item { SectionHeader("Your dictionary", count = added.size.takeIf { it > 0 }?.toString()) }
+            item { AddWord { s.added = Added.with(added, it).joinToString("\n") } }
+            items(added, key = { "added $it" }) { word ->
+                ListRow(word, trailing = {
+                    CircleIconButton(Glyphs.Remove, "Remove $word", { s.added = Added.without(s.list(s.added), word).joinToString("\n") }, tint = colors.textSecondary, size = CircleSize.S)
                 })
             }
 
@@ -193,19 +211,68 @@ private fun UpdateRow(link: LauncherLink) {
 
 @Composable
 private fun TryIt() {
-    val colors = Dither.colors
     var text by remember { mutableStateOf("") }
+    TextBox(
+        text, { text = it }, "Try it here", "Try the keyboard", Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
+        KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+    )
+}
+
+/** Adds a word to the dictionary. Says so if it isn't one that can be typed. */
+@Composable
+private fun AddWord(add: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    var wrong by remember { mutableStateOf(false) }
+    var last by remember { mutableStateOf("") }
+    fun done() {
+        val word = Added.word(text)
+        wrong = word == null
+        if (word == null) return
+        add(word)
+        last = word
+        text = ""
+    }
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Above the box, as the keyboard covers what is below it.
+        Text(
+            when {
+                wrong -> "One word at a time, of 2 to 24 letters and apostrophes"
+                last.isNotEmpty() && text.isEmpty() -> "Added $last"
+                else -> "Suggested, swiped and never corrected, with the capitals you give it"
+            },
+            Modifier.padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            style = Dither.type.small, color = if (wrong) Dither.colors.text else Dither.colors.textSecondary,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextBox(
+                text,
+                {
+                    text = it
+                    wrong = false
+                },
+                "Add a word", "Word to add", Modifier.weight(1f), KeyboardOptions(imeAction = ImeAction.Done), KeyboardActions(onDone = { done() }),
+            )
+            PillButton("Add", ::done, enabled = text.isNotBlank())
+        }
+    }
+}
+
+@Composable
+private fun TextBox(text: String, onChange: (String) -> Unit, hint: String, description: String, modifier: Modifier, options: KeyboardOptions, actions: KeyboardActions = KeyboardActions.Default) {
+    val colors = Dither.colors
     val shape = RoundedCornerShape(Radius.l)
     BasicTextField(
-        text, { text = it },
-        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().semantics { contentDescription = "Try the keyboard" },
+        text, onChange,
+        modifier.semantics { contentDescription = description },
         textStyle = Dither.type.body.copy(color = colors.text),
         cursorBrush = SolidColor(colors.accent),
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        keyboardOptions = options,
+        keyboardActions = actions,
+        singleLine = options.imeAction == ImeAction.Done,
         decorationBox = { inner ->
             Row(Modifier.clip(shape).background(colors.surface).border(1.dp, colors.hairline, shape).padding(horizontal = 18.dp, vertical = 16.dp)) {
                 androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
-                    if (text.isEmpty()) Text("Try it here", style = Dither.type.body, color = colors.textTertiary)
+                    if (text.isEmpty()) Text(hint, style = Dither.type.body, color = colors.textTertiary)
                     inner()
                 }
             }

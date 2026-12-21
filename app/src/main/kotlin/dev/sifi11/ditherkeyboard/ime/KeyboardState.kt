@@ -24,6 +24,8 @@ data class Field(
     val private: Boolean = false,
     val suggests: Boolean = false,
     val multiline: Boolean = false,
+    /** Made for sentences, so its first letter is a capital even if the app doesn't ask for one. */
+    val prose: Boolean = false,
     val enter: EnterKind = EnterKind.Newline,
     val page: Page = Page.Letters,
     val comma: String = ",",
@@ -43,12 +45,17 @@ data class Field(
             val email = text && (variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
             val address = text && variation == InputType.TYPE_TEXT_VARIATION_URI
             val raw = kind == 0
+            val suggests = text && !password && !email && !address && !quiet
+            val multiline = text && type and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
+            val message = variation == InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE || variation == InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE ||
+                variation == InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT || info.imeOptions and EditorInfo.IME_MASK_ACTION == EditorInfo.IME_ACTION_SEND
             return Field(
                 raw = raw || visible && quiet,
                 password = password,
                 private = password || raw || info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0,
-                suggests = text && !password && !email && !address && !quiet,
-                multiline = text && type and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0,
+                suggests = suggests,
+                multiline = multiline,
+                prose = suggests && (multiline || message),
                 enter = if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) EnterKind.Newline else when (info.imeOptions and EditorInfo.IME_MASK_ACTION) {
                     EditorInfo.IME_ACTION_GO -> EnterKind.Go
                     EditorInfo.IME_ACTION_SEARCH -> EnterKind.Search
@@ -77,9 +84,9 @@ class KeyboardState {
     var alt by mutableStateOf(false)
     var selecting by mutableStateOf(false)
     var suggestions by mutableStateOf<List<Suggestion>>(emptyList())
-    /** [suggestions] are for the next word, not one being typed. */
+    /** [suggestions] are for the next word or a finished one the cursor is on, not one being typed. */
     var predicting by mutableStateOf(false)
-    /** The user asked for the tools instead of predictions. */
+    /** The user asked for the tools instead of those. */
     var tools by mutableStateOf(false)
     /** Sliding over the letters types a word. */
     var swipes by mutableStateOf(false)

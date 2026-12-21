@@ -25,16 +25,21 @@ import dev.sifi11.ditherkeyboard.keys.Action
 import dev.sifi11.ditherkeyboard.keys.Arrangement
 import dev.sifi11.ditherkeyboard.keys.Geometry
 import dev.sifi11.ditherkeyboard.keys.Page
+import dev.sifi11.ditherkeyboard.typing.Added
 import dev.sifi11.ditherkeyboard.typing.Context
+import dev.sifi11.ditherkeyboard.typing.Dictionary
 import dev.sifi11.ditherkeyboard.typing.Editor
 import dev.sifi11.ditherkeyboard.typing.Point
+import dev.sifi11.ditherkeyboard.typing.Sentences
 import dev.sifi11.ditherkeyboard.typing.Slips
 import dev.sifi11.ditherkeyboard.typing.Suggester
 import dev.sifi11.ditherkeyboard.typing.Suggestion
 import dev.sifi11.ditherkeyboard.typing.Swiper
 import dev.sifi11.ditherkeyboard.typing.Tap
+import dev.sifi11.ditherkeyboard.typing.Touched
 import dev.sifi11.ditherkeyboard.typing.Typist
 import dev.sifi11.ditherkeyboard.ui.Keyboard
+import kotlin.math.max
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -66,6 +71,8 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
     private var swiped = emptyList<String>()
     /** The words before the one in progress, as of the last [refreshSuggestions]. */
     private var context = Context()
+    /** The finished word the strip's suggestions would replace, or null if they are for one being typed or the next. */
+    private var touched: Touched? = null
 
     /** Shift was tapped since the last letter, so the field's own idea of capitals has to wait. */
     private var manualShift = false
@@ -77,6 +84,8 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         override fun finish() { currentInputConnection?.finishComposingText() }
         override fun removeBefore(count: Int) { currentInputConnection?.deleteSurroundingText(count, 0) }
         override fun textBefore(count: Int) = currentInputConnection?.getTextBeforeCursor(count, 0)?.toString().orEmpty()
+        override fun removeAround(before: Int, after: Int) { currentInputConnection?.deleteSurroundingText(before, after) }
+        override fun textAfter(count: Int) = currentInputConnection?.getTextAfterCursor(count, 0)?.toString().orEmpty()
         // A key press lets the field remove whole emoji and selections, and works in terminals.
         override fun delete() = sendKey(KeyEvent.KEYCODE_DEL)
     }
@@ -181,6 +190,9 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
             val left = wordEnd >= 0 && (start != wordEnd || end != wordEnd)
             val gone = wordEnd < 0 && start < word.length
             if (left || gone) typist.finish()
+        } else if (wordStart >= 0 && dictation.phase == Dictation.Phase.Idle) {
+            // Some fields bring a finished word back to being in progress when an arrow key follows. The next letter would replace it.
+            editor.finish()
         }
         refreshCapitals()
         if (typist.word.isEmpty()) refreshSuggestions()
@@ -225,6 +237,8 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         if (modified()) sendModified(text) else typist.type(text, tap)
         manualShift = false
         if (state.shift == Shift.Once) state.shift = Shift.Off
+        // Typing inside a finished word brings the strip back to suggestions, as typing a new one does.
+        if (text.singleOrNull()?.isLetter() == true) state.tools = false
         // An apostrophe is nearly always followed by more of the word.
         if (text == "'" && state.page != Page.Letters) state.page = Page.Letters
         refreshSuggestions()
@@ -269,6 +283,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
 
     override fun pick(text: String) {
         quiet()
+        touched?.let { return replace(it, text) }
         // Picking what was typed over a correction says the word is right.
         if (text == typist.word && state.suggestions.any { it.fix }) keep(text)
         typist.pick(text)
@@ -277,15 +292,37 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         refreshSuggestions()
     }
 
+    /** Puts [text] in place of [word], which the cursor was on when the strip showed it. */
+    private fun replace(word: Touched, text: String) {
+        val now = Touched.of(editor.textBefore(AROUND), editor.textAfter(AROUND))
+        // If the cursor has moved on since, this would replace something else.
+        if (now == word) {
+            // As one edit, so the field doesn't report a cursor from halfway through it.
+            val connection = currentInputConnection
+            connection?.beginBatchEdit()
+            typist.replace(word.before.length, word.after.length, text, space = editor.textAfter(word.after.length + 1).length == word.after.length)
+            connection?.endBatchEdit()
+            manualShift = false
+            if (state.shift == Shift.Once) state.shift = Shift.Off
+        }
+        refreshSuggestions()
+    }
+
     override fun forget(text: String) {
         learned.forget(text)
+        settings.added = Added.without(settings.list(settings.added), text).joinToString("\n")
         val lower = text.lowercase()
         settings.kept = settings.list(settings.kept).filter { it != lower }.joinToString("\n")
-        suggester?.let { it.kept -= lower }
+        suggester?.let {
+            it.kept -= lower
+            it.added = settings.list(settings.added)
+        }
         refreshSuggestions()
     }
 
     private fun enter() {
+        // Shift turned off for the last line says nothing about the next.
+        if (state.shift == Shift.Off) manualShift = false
         typist.finish()
         val info = currentInputEditorInfo
         val field = state.field
@@ -313,10 +350,19 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
 
     private fun refreshCapitals() {
         if (state.shift == Shift.Lock || manualShift) return
-        val info = currentInputEditorInfo ?: return
-        val wanted = settings.autoCapitals && !state.field.raw && state.field.page == Page.Letters && info.inputType != 0 &&
-            (currentInputConnection?.getCursorCapsMode(info.inputType) ?: 0) != 0
-        state.shift = if (wanted) Shift.Once else Shift.Off
+        state.shift = if (state.field.page == Page.Letters && wantsCapital()) Shift.Once else Shift.Off
+    }
+
+    /** The next letter starts a sentence, or the app wants it capital anyway. */
+    private fun wantsCapital(): Boolean {
+        val info = currentInputEditorInfo ?: return false
+        val connection = currentInputConnection ?: return false
+        if (!settings.autoCapitals || state.field.raw || info.inputType == 0) return false
+        if (connection.getCursorCapsMode(info.inputType) != 0) return true
+        // Many apps never ask for capitals, so look at the text too, where it is the kind that has sentences.
+        if (!state.field.suggests) return false
+        val before = connection.getTextBeforeCursor(Sentences.WINDOW, 0) ?: return false
+        return Sentences.start(before.toString(), state.field.prose)
     }
 
     private fun modified() = state.ctrl || state.alt
@@ -352,6 +398,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         val ready = suggester
         if (ready != null && suggesterFor == arrangement) {
             ready.kept = settings.list(settings.kept).toSet()
+            ready.added = settings.list(settings.added)
             state.swipes = settings.swipe
             return
         }
@@ -359,7 +406,10 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
             val app = DitherKeyboardApp.instance
             val model = app.model
             val centres = Geometry.centres(arrangement)
-            suggester = Suggester(app.dictionary.await(), Slips(centres), model.await(), app.learned.personal, swiper = Swiper(centres)).also { it.kept = settings.list(settings.kept).toSet() }
+            suggester = Suggester(app.dictionary.await(), Slips(centres), model.await(), app.learned.personal, swiper = Swiper(centres)).also {
+                it.kept = settings.list(settings.kept).toSet()
+                it.added = settings.list(settings.added)
+            }
             suggesterFor = arrangement
             // The field may have changed while the words loaded.
             state.swipes = typist.composes && settings.swipe
@@ -372,17 +422,28 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         val word = typist.word
         val taps = typist.taps
         val from = suggester
-        val before = if (typist.composes) editor.textBefore(Context.WINDOW + word.length).dropLast(word.length) else ""
+        val text = if (typist.composes) editor.textBefore(Context.WINDOW + max(word.length, Dictionary.MAX_LENGTH)) else ""
+        val on = if (from != null && settings.suggestions) touching(text, from) else null
+        val before = text.dropLast(on?.before?.length ?: word.length)
         context = Context.of(before)
         val now = context
-        val predicts = word.isEmpty() && settings.predictions && !state.selecting && state.field.page == Page.Letters &&
+        val predicts = on == null && word.isEmpty() && settings.predictions && !state.selecting && state.field.page == Page.Letters &&
             before.isNotBlank() && !before.last().isLetterOrDigit()
-        if (from == null || !typist.composes || !settings.suggestions || word.isEmpty() && !predicts) {
+        if (from == null || !typist.composes || !settings.suggestions || on == null && word.isEmpty() && !predicts) {
             show(emptyList())
             return
         }
         if (typist.swiped) {
             show(swiped.map { Suggestion(it) })
+            return
+        }
+        if (on != null) {
+            suggesting = scope.launch {
+                val found = withContext(Dispatchers.Default) { from.suggest(on.word, now) }
+                if (typist.word != word || context != now) return@launch
+                // The space bar leaves a finished word alone, so none of these is marked as what it would put in.
+                show(if (found.size > 1) found.map { it.copy(fix = false) } else emptyList(), resting = true, on = on)
+            }
             return
         }
         val autocorrect = settings.autocorrect
@@ -400,9 +461,17 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         }
     }
 
-    private fun show(suggestions: List<Suggestion>, predicting: Boolean = false) {
+    /** The finished word the cursor is in or beside, given the [text] before it. Letters typed in front of one count once they make a word with it ("h" before "ello"). */
+    private fun touching(text: String, from: Suggester): Touched? {
+        if (!typist.composes || state.selecting || typist.word.isNotEmpty() && !typist.joined) return null
+        return Touched.of(text, editor.textAfter(AROUND))?.takeIf { typist.word.isEmpty() || from.knows(it.word) }
+    }
+
+    /** [resting] says no word is being typed. [on] is the finished word they are for, if there is one. */
+    private fun show(suggestions: List<Suggestion>, resting: Boolean = false, on: Touched? = null) {
         state.suggestions = suggestions
-        state.predicting = predicting
+        state.predicting = resting
+        touched = on
         // A new word brings the strip back to suggestions.
         if (typist.word.isNotEmpty()) state.tools = false
     }
@@ -478,11 +547,9 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         typist.finish()
         refreshSuggestions()
         val before = editor.textBefore(1)
-        val info = currentInputEditorInfo
         spoken = Spoken(
             space = before.isNotEmpty() && !before.last().isWhitespace() && before.last() !in "([{\"'",
-            capital = settings.autoCapitals && !state.field.raw && info != null && info.inputType != 0 &&
-                (currentInputConnection?.getCursorCapsMode(info.inputType) ?: 0) != 0,
+            capital = wantsCapital(),
             // A terminal would take half-heard words as typed, so they only go in once they're final.
             live = !state.field.raw,
         )
@@ -532,6 +599,8 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
 
     companion object {
         private const val DOUBLE_TAP = 350L
+        /** How much text on each side of the cursor shows the word it is on, and what that word is joined to. */
+        private const val AROUND = Dictionary.MAX_LENGTH + 2
 
         /** Upper case, unless that takes more than one character ("ß"). */
         fun upper(text: String) = text.uppercase().takeIf { it.length == text.length } ?: text

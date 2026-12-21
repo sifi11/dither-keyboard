@@ -58,7 +58,9 @@ class Settings(context: Context) {
     /** Remember words and which follow which, in [Learned]. */
     var learns by bool("learns", true)
 
-    /** Words the user put back after a correction, joined by newlines. This and [Learned] are the only typed text ever stored. */
+    /** Words the user added to the dictionary, joined by newlines. */
+    var added by string("added", "")
+    /** Words the user put back after a correction, joined by newlines. This, [added] and [Learned] are the only typed text ever stored. */
     var kept by string("kept", "")
     var recentEmoji by string("recentEmoji", "")
 
