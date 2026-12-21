@@ -51,6 +51,12 @@ class SwiperTest {
         assertEquals("don't", swiper.swipe(path("dont"), Context(Context.START, "I")).first())
     }
 
+    @Test fun whereTheFingerLiftsCounts() {
+        // "help" is far likelier here, but ends a key further along.
+        assertEquals("hello", suggester().swipe(path("hello"), Context(Context.START, "The")).first())
+        assertEquals("help", suggester().swipe(path("help"), Context(Context.START, "The")).first())
+    }
+
     @Test fun readsTheUsersOwnWords() {
         val personal = Personal()
         repeat(3) { personal.learn("zorblat", Context()) }

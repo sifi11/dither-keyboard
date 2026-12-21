@@ -12,8 +12,8 @@ data class Point(val x: Float, val y: Float)
  * Finds the words a swipe could have been. A word's own shape is the straight lines between the
  * middles of its letters; how far the finger strayed from that, all the way along, is its cost.
  */
-class Swiper(private val centres: Map<Char, Pair<Float, Float>>) {
-    /** A word at [index] in the dictionary searched. [cost] is the mean squared distance from its shape, in keys. */
+class Swiper(private val centres: Map<Char, Pair<Float, Float>>, private val tipWeight: Float = ENDS) {
+    /** A word at [index] in the dictionary searched. [cost] is the mean squared distance from its shape, in keys, and more for starting or ending off its letters. */
     data class Match(val index: Int, val cost: Float)
 
     /** The [limit] words of [dictionary] nearest to [path], nearest first. */
@@ -64,7 +64,8 @@ class Swiper(private val centres: Map<Char, Pair<Float, Float>>) {
             if (abs(own - length) > SPARE + STRETCH * max(own, length)) continue
             resample(wx, wy, n, own, tx, ty)
             val worst = if (best.size < limit) FARTHEST else best.last().cost
-            val cost = stray(px, py, tx, ty, rows, worst)
+            val tips = tipWeight * (square(px[0] - tx[0]) + square(py[0] - ty[0]) + square(px[STEPS - 1] - tx[STEPS - 1]) + square(py[STEPS - 1] - ty[STEPS - 1]))
+            val cost = tips + stray(px, py, tx, ty, rows, worst)
             if (cost >= worst) continue
             val place = best.indexOfFirst { it.cost > cost }.let { if (it < 0) best.size else it }
             best.add(place, Match(i, cost))
@@ -104,6 +105,8 @@ class Swiper(private val centres: Map<Char, Pair<Float, Float>>) {
         return above[STEPS - 1] / STEPS
     }
 
+    private fun square(x: Float) = x * x
+
     private fun near(at: Pair<Float, Float>?, to: Point) = at != null && hypot(at.first - to.x, at.second - to.y) < REACH
 
     companion object {
@@ -112,6 +115,8 @@ class Swiper(private val centres: Map<Char, Pair<Float, Float>>) {
         private const val SLACK = 4
         /** How far from the middle of its first and last letter a swipe may start and end, in keys. */
         private const val REACH = 1.5f
+        /** What it costs to start or end a key away from the right letter. Where a finger lands and lifts is more deliberate than what is between. */
+        private const val ENDS = 0.08f
         /** How much longer or shorter than the word's shape a swipe may be, in keys and as a share. */
         private const val SPARE = 1.2f
         private const val STRETCH = 0.25f
