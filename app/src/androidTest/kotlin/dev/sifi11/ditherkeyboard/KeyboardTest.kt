@@ -93,7 +93,8 @@ class KeyboardTest {
         set { settings.swipe = false }
         device.pressBack()
         field().click()
-        swipe("we")
+        // Quickly, or the first key counts as held.
+        swipe("we", steps = 10)
         expect("The hello e")
     }
 
@@ -310,7 +311,7 @@ class KeyboardTest {
     }
 
     /** Slides a finger over the letters of [word], taking a picture on the way if [shot] names one. */
-    private fun swipe(word: String, shot: String? = null) {
+    private fun swipe(word: String, shot: String? = null, steps: Int = 40) {
         val stops = word.map { c ->
             (look(By.desc(java.util.regex.Pattern.compile("[$c${c.uppercase()}]"))) ?: throw AssertionError("no key for $c")).visibleCenter
         }
@@ -319,7 +320,7 @@ class KeyboardTest {
             Thread.sleep(500)
             device.takeScreenshot(File(dir, "$shot.png"))
         } else null
-        device.swipe(stops.toTypedArray(), 40)
+        device.swipe(stops.toTypedArray(), steps)
         camera?.join()
         device.waitForIdle()
     }

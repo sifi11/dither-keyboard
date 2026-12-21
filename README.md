@@ -8,6 +8,7 @@
 <table>
 <tr>
 <td><img src="docs/images/typing.png" alt="Autocorrect offering The for Teh"></td>
+<td><img src="docs/images/swipe.png" alt="Swiping a word, with a trail that breaks up into pixels"></td>
 <td><img src="docs/images/terminal.png" alt="The terminal row: Esc, Tab, Ctrl, Alt and arrows"></td>
 <td><img src="docs/images/emoji.png" alt="The emoji page"></td>
 <td><img src="docs/images/light.png" alt="Moss in light mode, with a number row"></td>
