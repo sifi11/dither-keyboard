@@ -157,7 +157,8 @@ class Suggester(
         last?.let { if (it.typed == typed && it.context == context && it.taps == taps && it.version == version && it.kept === kept && it.forms === forms) return it }
         val before = Before(context)
         val words = rank(typed, before, taps)
-        val leave = Dictionary.fold(typed) in kept || typed.length > Dictionary.MAX_LENGTH
+        // Taking back one "I" is no reason to leave every later "i" small.
+        val leave = typed != "i" && Dictionary.fold(typed) in kept || typed.length > Dictionary.MAX_LENGTH
         return Answer(typed, taps, context, version, kept, forms, words, if (leave) null else correct(typed, before, words)).also { last = it }
     }
 

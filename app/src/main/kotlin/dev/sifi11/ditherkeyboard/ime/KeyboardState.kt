@@ -33,8 +33,13 @@ data class Field(
     val launcher: Boolean = false,
 ) {
     companion object {
-        fun of(info: EditorInfo): Field {
-            val type = info.inputType
+        /** The Google app. Its search box can ask for no suggestions, but what goes in it is words. */
+        private const val GOOGLE = "com.google.android.googlequicksearchbox"
+
+        fun of(info: EditorInfo) = of(info.inputType, info.imeOptions, info.packageName)
+
+        /** [type] is the field's input type, [options] its IME options, and [app] the package it is in. */
+        fun of(type: Int, options: Int, app: String?): Field {
             val kind = type and InputType.TYPE_MASK_CLASS
             val variation = type and InputType.TYPE_MASK_VARIATION
             val text = kind == InputType.TYPE_CLASS_TEXT
@@ -45,18 +50,19 @@ data class Field(
             val email = text && (variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
             val address = text && variation == InputType.TYPE_TEXT_VARIATION_URI
             val raw = kind == 0
-            val suggests = text && !password && !email && !address && !quiet
+            val wanted = text && !password && !email && !address && !quiet
+            val suggests = wanted || app == GOOGLE && text && !password && !email
             val multiline = text && type and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
             val message = variation == InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE || variation == InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE ||
-                variation == InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT || info.imeOptions and EditorInfo.IME_MASK_ACTION == EditorInfo.IME_ACTION_SEND
+                variation == InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT || options and EditorInfo.IME_MASK_ACTION == EditorInfo.IME_ACTION_SEND
             return Field(
                 raw = raw || visible && quiet,
                 password = password,
-                private = password || raw || info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0,
+                private = password || raw || options and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0,
                 suggests = suggests,
                 multiline = multiline,
-                prose = suggests && (multiline || message),
-                enter = if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) EnterKind.Newline else when (info.imeOptions and EditorInfo.IME_MASK_ACTION) {
+                prose = wanted && (multiline || message),
+                enter = if (options and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) EnterKind.Newline else when (options and EditorInfo.IME_MASK_ACTION) {
                     EditorInfo.IME_ACTION_GO -> EnterKind.Go
                     EditorInfo.IME_ACTION_SEARCH -> EnterKind.Search
                     EditorInfo.IME_ACTION_SEND -> EnterKind.Send
@@ -68,8 +74,8 @@ data class Field(
                     InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_DATETIME -> Page.Number
                     else -> Page.Letters
                 },
-                comma = if (email) "@" else if (address) "/" else ",",
-                launcher = info.packageName?.startsWith("dev.sifi11.ditherlauncher") == true,
+                comma = if (email) "@" else if (address && !suggests) "/" else ",",
+                launcher = app?.startsWith("dev.sifi11.ditherlauncher") == true,
             )
         }
     }

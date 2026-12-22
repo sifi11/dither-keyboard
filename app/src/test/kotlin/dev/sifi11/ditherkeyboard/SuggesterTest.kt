@@ -54,6 +54,15 @@ class SuggesterTest {
         assertNull(own.correction("Teh"))
     }
 
+    @Test fun aLoneIIsAlwaysCapital() {
+        val own = Suggester(dictionary, slips, model)
+        // Even after one was put back.
+        own.kept = setOf("i")
+        assertEquals("I", own.correction("i"))
+        assertEquals("I", own.correction("i", Context("you", "and")))
+        assertNull(own.correction("I"))
+    }
+
     @Test fun theWordsBeforeDecide() {
         assertEquals("very", suggester.correction("vety", Context("thank", "you")))
         assertEquals("it's", suggester.correction("its", Context("I", "think")))
