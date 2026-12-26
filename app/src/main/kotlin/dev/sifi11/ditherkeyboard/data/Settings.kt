@@ -8,6 +8,7 @@ import design.dither.theme.DitherPalette
 import design.dither.theme.ThemeMode
 import dev.sifi11.ditherkeyboard.keys.Arrangement
 import dev.sifi11.ditherkeyboard.launcher.Look
+import dev.sifi11.ditherkeyboard.typing.WordStore
 
 /** When the Esc/Tab/Ctrl/Alt row shows. */
 enum class TerminalRow { Auto, Always, Never }
@@ -16,7 +17,7 @@ enum class TerminalRow { Auto, Always, Never }
  * The keyboard's settings, as Compose state written straight through to SharedPreferences. The theme
  * keys, values and defaults are Dither Launcher's.
  */
-class Settings(context: Context) {
+class Settings(context: Context) : WordStore {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     private fun string(key: String, default: String) = Pref({ prefs.getString(key, default) ?: default }) { prefs.edit().putString(key, it).apply() }
@@ -58,10 +59,10 @@ class Settings(context: Context) {
     /** Remember words and which follow which, in [Learned]. */
     var learns by bool("learns", true)
 
-    /** Words the user added to the dictionary, joined by newlines. */
-    var added by string("added", "")
-    /** Words the user put back after a correction, joined by newlines. This, [added] and [Learned] are the only typed text ever stored. */
-    var kept by string("kept", "")
+    /** Words the user added to the dictionary, for [dev.sifi11.ditherkeyboard.typing.UserWords] to read and change. */
+    override var added by string("added", "")
+    /** Words the user put back after a correction, likewise. This, [added] and [Learned] are the only typed text ever stored. */
+    override var kept by string("kept", "")
     var recentEmoji by string("recentEmoji", "")
 
     var launcherLook: Look?

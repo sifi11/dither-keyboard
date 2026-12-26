@@ -25,7 +25,6 @@ import dev.sifi11.ditherkeyboard.keys.Action
 import dev.sifi11.ditherkeyboard.keys.Arrangement
 import dev.sifi11.ditherkeyboard.keys.Geometry
 import dev.sifi11.ditherkeyboard.keys.Page
-import dev.sifi11.ditherkeyboard.typing.Added
 import dev.sifi11.ditherkeyboard.typing.Context
 import dev.sifi11.ditherkeyboard.typing.Dictionary
 import dev.sifi11.ditherkeyboard.typing.Editor
@@ -57,7 +56,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val settings get() = DitherKeyboardApp.instance.settings
-    private val learned get() = DitherKeyboardApp.instance.learned
+    private val words get() = DitherKeyboardApp.instance.words
     private val link get() = DitherKeyboardApp.instance.link
     private val state = KeyboardState()
     private val dictation = Dictation(this, ::heard)
@@ -91,12 +90,9 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
     }
     private val typist = Typist(editor).apply {
         correct = { word -> if (settings.autocorrect) suggester?.correction(word, context, taps) else null }
-        onKept = { word ->
-            learned.instead(word)
-            keep(word)
-        }
-        onWord = { word -> if (learning()) learned.word(word, context) }
-        onErase = { learned.undo() }
+        onKept = { word -> words.putBack(word, remember = !state.field.private) }
+        onWord = { word -> if (learning()) words.finished(word, context) }
+        onErase = { words.erased() }
     }
 
     override fun onCreate() {
@@ -130,7 +126,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
 
     override fun onStartInput(info: EditorInfo, restarting: Boolean) {
         super.onStartInput(info, restarting)
-        learned.settle()
+        words.settle()
         typist.reset()
         // Until onStartInputView says what this field is, nothing in it is read.
         typist.composes = false
@@ -164,7 +160,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
 
     override fun onFinishInputView(finishingInput: Boolean) {
         quiet()
-        learned.settle()
+        words.settle()
         super.onFinishInputView(finishingInput)
     }
 
@@ -285,7 +281,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         quiet()
         touched?.let { return replace(it, text) }
         // Picking what was typed over a correction says the word is right.
-        if (text == typist.word && state.suggestions.any { it.fix }) keep(text)
+        if (text == typist.word && state.suggestions.any { it.fix }) words.keep(text, remember = !state.field.private)
         typist.pick(text)
         manualShift = false
         if (state.shift == Shift.Once) state.shift = Shift.Off
@@ -309,14 +305,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
     }
 
     override fun forget(text: String) {
-        learned.forget(text)
-        settings.added = Added.without(settings.list(settings.added), text).joinToString("\n")
-        val lower = text.lowercase()
-        settings.kept = settings.list(settings.kept).filter { it != lower }.joinToString("\n")
-        suggester?.let {
-            it.kept -= lower
-            it.added = settings.list(settings.added)
-        }
+        words.forget(text)
         refreshSuggestions()
     }
 
@@ -395,10 +384,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
 
     private fun loadSuggester() {
         val arrangement = settings.arrangementValue
-        val ready = suggester
-        if (ready != null && suggesterFor == arrangement) {
-            ready.kept = settings.list(settings.kept).toSet()
-            ready.added = settings.list(settings.added)
+        if (suggester != null && suggesterFor == arrangement) {
             state.swipes = settings.swipe
             return
         }
@@ -406,10 +392,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
             val app = DitherKeyboardApp.instance
             val model = app.model
             val centres = Geometry.centres(arrangement)
-            suggester = Suggester(app.dictionary.await(), Slips(centres), model.await(), app.learned.personal, swiper = Swiper(centres)).also {
-                it.kept = settings.list(settings.kept).toSet()
-                it.added = settings.list(settings.added)
-            }
+            suggester = Suggester(app.dictionary.await(), Slips(centres), model.await(), words, swiper = Swiper(centres))
             suggesterFor = arrangement
             // The field may have changed while the words loaded.
             state.swipes = typist.composes && settings.swipe
@@ -485,13 +468,6 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
 
     /** Nothing is learned from passwords, terminals, or fields that ask for it not to be, such as in private browser tabs. */
     private fun learning() = settings.learns && !state.field.private && state.field.suggests
-
-    /** The user says [word] is right as it stands. */
-    private fun keep(word: String) {
-        val lower = word.lowercase()
-        suggester?.let { it.kept += lower }
-        if (!state.field.private) settings.kept = (settings.list(settings.kept).filter { it != lower } + lower).takeLast(500).joinToString("\n")
-    }
 
     // --- The strip ---
 
