@@ -5,7 +5,6 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
-import dev.sifi11.ditherkeyboard.typing.Context
 import dev.sifi11.ditherkeyboard.typing.Personal
 import java.io.File
 import java.io.FileNotFoundException
@@ -31,9 +30,6 @@ class Learned(file: File, private val scope: CoroutineScope) {
     private val writing = Mutex()
     private var saving: Job? = null
 
-    /** The last word finished. It is learned once the next one is, in case it is deleted first. */
-    private var last: Pair<String, Context>? = null
-
     /** How many words it knows, for the settings screen. */
     var size by mutableIntStateOf(0)
         private set
@@ -51,48 +47,8 @@ class Learned(file: File, private val scope: CoroutineScope) {
         size = personal.size
     }
 
-    /** The user finished [text], a word or two, after [context]. */
-    fun word(text: String, context: Context) {
-        settle()
-        val words = text.split(' ')
-        var before = context
-        for (word in words.dropLast(1)) {
-            learn(word, before)
-            before = before.then(word)
-        }
-        last = words.last() to before
-    }
-
-    /** The last word is being deleted. */
-    fun undo() { last = null }
-
-    /** The user put [word] back in place of the last one. */
-    fun instead(word: String) { last = last?.copy(first = word) }
-
-    /** The last word stays. */
-    fun settle() {
-        last?.let { (word, context) -> learn(word, context) }
-        last = null
-    }
-
-    fun forget(word: String) {
-        undo()
-        personal.forget(word)
-        changed()
-    }
-
-    fun clear() {
-        undo()
-        personal.clear()
-        changed()
-    }
-
-    private fun learn(word: String, context: Context) {
-        personal.learn(word, context)
-        changed()
-    }
-
-    private fun changed() {
+    /** [personal] has changed. Saves it soon, together with whatever else changes by then. */
+    fun changed() {
         size = personal.size
         if (saving?.isActive == true) return
         saving = scope.launch {

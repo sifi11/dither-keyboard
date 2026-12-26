@@ -12,6 +12,7 @@ import dev.sifi11.ditherkeyboard.typing.Point
 import dev.sifi11.ditherkeyboard.typing.Slips
 import dev.sifi11.ditherkeyboard.typing.Suggester
 import dev.sifi11.ditherkeyboard.typing.Swiper
+import dev.sifi11.ditherkeyboard.typing.UserWords
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -29,7 +30,7 @@ class SwiperTest {
 
     private fun suggester(arrangement: Arrangement = Arrangement.QWERTY, personal: Personal = Personal()): Suggester {
         val centres = Geometry.centres(arrangement)
-        return Suggester(dictionary, Slips(centres), model, personal, swiper = Swiper(centres))
+        return Suggester(dictionary, Slips(centres), model, UserWords(personal = personal), swiper = Swiper(centres))
     }
 
     @Test fun readsWords() {

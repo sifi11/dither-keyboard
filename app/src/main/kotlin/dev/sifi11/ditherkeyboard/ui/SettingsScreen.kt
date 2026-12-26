@@ -57,7 +57,6 @@ import design.dither.theme.Radius
 import design.dither.theme.ThemeMode
 import design.dither.theme.label
 import dev.sifi11.ditherkeyboard.BuildConfig
-import dev.sifi11.ditherkeyboard.data.Learned
 import dev.sifi11.ditherkeyboard.data.Settings
 import dev.sifi11.ditherkeyboard.data.TerminalRow
 import dev.sifi11.ditherkeyboard.ime.Dictation
@@ -65,7 +64,7 @@ import dev.sifi11.ditherkeyboard.keys.Arrangement as Letters
 import dev.sifi11.ditherkeyboard.launcher.LauncherLink
 import dev.sifi11.ditherkeyboard.launcher.Look
 import dev.sifi11.ditherkeyboard.launcher.Update
-import dev.sifi11.ditherkeyboard.typing.Added
+import dev.sifi11.ditherkeyboard.typing.UserWords
 
 private val modes = listOf("Auto" to ThemeMode.SYSTEM, "Light" to ThemeMode.LIGHT, "Soft" to ThemeMode.SOFT, "White" to ThemeMode.WHITE, "Dark" to ThemeMode.DARK, "Black" to ThemeMode.BLACK)
 private val heights = listOf("Short" to 48f, "Normal" to 54f, "Tall" to 60f)
@@ -74,7 +73,7 @@ private val heights = listOf("Short" to 48f, "Normal" to 54f, "Tall" to 60f)
 enum class Setup { Off, Enabled, Chosen }
 
 @Composable
-fun SettingsScreen(s: Settings, link: LauncherLink, learned: Learned, setup: Setup, microphone: Boolean, askMicrophone: () -> Unit) {
+fun SettingsScreen(s: Settings, link: LauncherLink, words: UserWords, learnedCount: Int, setup: Setup, microphone: Boolean, askMicrophone: () -> Unit) {
     val context = LocalContext.current
     val colors = Dither.colors
     val list = rememberLazyListState()
@@ -147,20 +146,19 @@ fun SettingsScreen(s: Settings, link: LauncherLink, learned: Learned, setup: Set
                 }
             }
             item { Toggle("Learn from your typing", "Your words and phrases, kept on this phone. Hold a suggestion to forget it", s.learns) { s.learns = it } }
-            if (learned.size > 0 || s.kept.isNotEmpty() || s.recentEmoji.isNotEmpty()) item {
-                ListRow("Forget what it learned", supporting = "${learned.size} words you use, ${s.list(s.kept).size} kept from correction, and recent emoji. Words you added stay", onClick = {
-                    learned.clear()
-                    s.kept = ""
+            if (learnedCount > 0 || words.keptCount > 0 || s.recentEmoji.isNotEmpty()) item {
+                ListRow("Forget what it learned", supporting = "$learnedCount words you use, ${words.keptCount} kept from correction, and recent emoji. Words you added stay", onClick = {
+                    words.clearLearned()
                     s.recentEmoji = ""
                 })
             }
 
-            val added = s.list(s.added)
+            val added = words.added
             item { SectionHeader("Your dictionary", count = added.size.takeIf { it > 0 }?.toString()) }
-            item { AddWord { s.added = Added.with(added, it).joinToString("\n") } }
+            item { AddWord(words::add) }
             items(added, key = { "added $it" }) { word ->
                 ListRow(word, trailing = {
-                    CircleIconButton(Glyphs.Remove, "Remove $word", { s.added = Added.without(s.list(s.added), word).joinToString("\n") }, tint = colors.textSecondary, size = CircleSize.S)
+                    CircleIconButton(Glyphs.Remove, "Remove $word", { words.removeAdded(word) }, tint = colors.textSecondary, size = CircleSize.S)
                 })
             }
 
@@ -218,17 +216,16 @@ private fun TryIt() {
     )
 }
 
-/** Adds a word to the dictionary. Says so if it isn't one that can be typed. */
+/** Adds a word to the dictionary with [add], which returns it as it was added. Says so if it isn't one that can be typed. */
 @Composable
-private fun AddWord(add: (String) -> Unit) {
+private fun AddWord(add: (String) -> String?) {
     var text by remember { mutableStateOf("") }
     var wrong by remember { mutableStateOf(false) }
     var last by remember { mutableStateOf("") }
     fun done() {
-        val word = Added.word(text)
+        val word = add(text)
         wrong = word == null
         if (word == null) return
-        add(word)
         last = word
         text = ""
     }

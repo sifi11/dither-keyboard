@@ -14,7 +14,7 @@ class Suggester(
     private val dictionary: Dictionary,
     private val slips: Slips,
     private val model: LanguageModel? = null,
-    private val personal: Personal = Personal(),
+    private val words: UserWords = UserWords(),
     private val weights: Weights = Weights(),
     private val swiper: Swiper? = null,
 ) {
@@ -35,25 +35,17 @@ class Suggester(
         val swipe: Float = 60f,
     )
 
-    /** Words the user put back after a correction, in lower case. They are left alone from then on. */
-    @Volatile var kept: Set<String> = emptySet()
-
-    /** The words the user added by hand, as they write them. They count as words from the start, and are left as they are. */
-    var added: Collection<String>
-        get() = forms.values
-        set(value) { forms = value.associateBy(Dictionary::fold) }
-    /** [added], by folded form. */
-    @Volatile private var forms: Map<String, String> = emptyMap()
+    private val personal = words.personal
 
     private class Scored(val word: String, val cost: Float, val whole: Boolean, val score: Float)
 
     /** What was last looked up, so the space bar doesn't repeat the search the strip just did. */
-    private class Answer(val typed: String, val taps: List<Tap?>, val context: Context, val version: Int, val kept: Set<String>, val forms: Map<String, String>, val words: List<Scored>, val fix: String?)
+    private class Answer(val typed: String, val taps: List<Tap?>, val context: Context, val version: Int, val lists: UserWords.Lists, val words: List<Scored>, val fix: String?)
     @Volatile private var last: Answer? = null
 
     /** The user's own words that aren't in the dictionary, ready to search. */
-    private class Own(val version: Int, val forms: Map<String, String>, val words: Dictionary)
-    @Volatile private var own = Own(-1, emptyMap(), Dictionary(emptyList()))
+    private class Own(val version: Int, val lists: UserWords.Lists?, val words: Dictionary)
+    @Volatile private var own = Own(-1, null, Dictionary(emptyList()))
 
     private val popular by lazy {
         (0 until dictionary.size).filter { dictionary.frequency(it) > 0 }.sortedByDescending { model?.alone(it) ?: dictionary.frequency(it).toFloat() }.take(40)
@@ -138,7 +130,7 @@ class Suggester(
 
         /** The same for a word of the user's own. */
         fun chance(folded: String): Float {
-            val extra = personal.alone(folded, if (folded in forms) ADDED else 0f)
+            val extra = personal.alone(folded, if (folded in words.lists.added) ADDED else 0f)
             return personal.chance(folded, context, model?.chance(first, second, LanguageModel.UNKNOWN, extra) ?: extra).coerceAtLeast(LEAST)
         }
 
@@ -152,14 +144,13 @@ class Suggester(
 
     private fun answer(typed: String, context: Context, taps: List<Tap?>): Answer {
         val version = personal.version
-        val kept = kept
-        val forms = forms
-        last?.let { if (it.typed == typed && it.context == context && it.taps == taps && it.version == version && it.kept === kept && it.forms === forms) return it }
+        val lists = words.lists
+        last?.let { if (it.typed == typed && it.context == context && it.taps == taps && it.version == version && it.lists === lists) return it }
         val before = Before(context)
-        val words = rank(typed, before, taps)
+        val ranked = rank(typed, before, taps)
         // Taking back one "I" is no reason to leave every later "i" small.
-        val leave = typed != "i" && Dictionary.fold(typed) in kept || typed.length > Dictionary.MAX_LENGTH
-        return Answer(typed, taps, context, version, kept, forms, words, if (leave) null else correct(typed, before, words)).also { last = it }
+        val leave = typed != "i" && Dictionary.fold(typed) in lists.kept || typed.length > Dictionary.MAX_LENGTH
+        return Answer(typed, taps, context, version, lists, ranked, if (leave) null else correct(typed, before, ranked, lists)).also { last = it }
     }
 
     private fun rank(typed: String, before: Before, taps: List<Tap?>): List<Scored> {
@@ -202,15 +193,15 @@ class Suggester(
         return if (i >= 0 && dictionary.frequency(i) >= COMMON) i else -1
     }
 
-    private fun correct(typed: String, before: Before, words: List<Scored>): String? {
+    private fun correct(typed: String, before: Before, ranked: List<Scored>, lists: UserWords.Lists): String? {
         // Mixed case such as "iPhone" or "GitHub" is deliberate.
         if (typed.drop(1).any { it.isUpperCase() } && typed != typed.uppercase()) return null
-        forms[Dictionary.fold(typed)]?.let { form ->
+        lists.added[Dictionary.fold(typed)]?.let { form ->
             // An added word only gets its capitals, and not even those if it is also a plain word ("Rust").
             val plain = typed.lowercase()
             return cased(typed, form).takeIf { it != typed && typed.drop(1) == plain.drop(1) && plain !in dictionary.exact(typed) }
         }
-        val best = words.firstOrNull { it.whole && !it.word.equals(typed, ignoreCase = true) }
+        val best = ranked.firstOrNull { it.whole && !it.word.equals(typed, ignoreCase = true) }
         val known = dictionary.exact(typed)
         if (known.isNotEmpty()) {
             // A real word gives way to one that fits much better: "well" to "we'll", hardly ever to another word.
@@ -231,15 +222,15 @@ class Suggester(
 
     private fun own(): Dictionary {
         val version = personal.version
-        val forms = forms
+        val lists = words.lists
         val ready = own
-        if (ready.version == version && ready.forms === forms) return ready.words
-        val list = personal.own { it in forms || dictionary.index(it) >= 0 } + forms.values
-        return Dictionary(list.map { it to OWN }).also { own = Own(version, forms, it) }
+        if (ready.version == version && ready.lists === lists) return ready.words
+        val list = personal.own { it in lists.added || dictionary.index(it) >= 0 } + lists.added.values
+        return Dictionary(list.map { it to OWN }).also { own = Own(version, lists, it) }
     }
 
     /** How the user writes [folded], if it is a word of theirs. */
-    private fun form(folded: String) = forms[folded] ?: personal.form(folded)
+    private fun form(folded: String) = words.lists.added[folded] ?: personal.form(folded)
 
     companion object {
         private const val SHOWN = 3

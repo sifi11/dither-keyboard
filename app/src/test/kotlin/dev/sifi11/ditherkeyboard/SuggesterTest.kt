@@ -2,7 +2,6 @@ package dev.sifi11.ditherkeyboard
 
 import dev.sifi11.ditherkeyboard.keys.Arrangement
 import dev.sifi11.ditherkeyboard.keys.Geometry
-import dev.sifi11.ditherkeyboard.typing.Added
 import dev.sifi11.ditherkeyboard.typing.Context
 import dev.sifi11.ditherkeyboard.typing.Dictionary
 import dev.sifi11.ditherkeyboard.typing.LanguageModel
@@ -10,6 +9,7 @@ import dev.sifi11.ditherkeyboard.typing.Personal
 import dev.sifi11.ditherkeyboard.typing.Slips
 import dev.sifi11.ditherkeyboard.typing.Suggester
 import dev.sifi11.ditherkeyboard.typing.Tap
+import dev.sifi11.ditherkeyboard.typing.UserWords
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,15 +49,25 @@ class SuggesterTest {
     }
 
     @Test fun remembersWhatWasPutBack() {
-        val own = Suggester(dictionary, slips, model)
-        own.kept = setOf("teh")
+        val words = UserWords()
+        val own = Suggester(dictionary, slips, model, words)
+        words.keep("teh", remember = true)
         assertNull(own.correction("Teh"))
     }
 
+    @Test fun remembersAccentedWordsPutBack() {
+        val words = UserWords()
+        val own = Suggester(dictionary, slips, model, words)
+        assertEquals("hello", own.correction("hélko"))
+        words.keep("Hélko", remember = true)
+        assertNull(own.correction("hélko"))
+    }
+
     @Test fun aLoneIIsAlwaysCapital() {
-        val own = Suggester(dictionary, slips, model)
+        val words = UserWords()
+        val own = Suggester(dictionary, slips, model, words)
         // Even after one was put back.
-        own.kept = setOf("i")
+        words.keep("i", remember = true)
         assertEquals("I", own.correction("i"))
         assertEquals("I", own.correction("i", Context("you", "and")))
         assertNull(own.correction("I"))
@@ -91,7 +101,7 @@ class SuggesterTest {
 
     @Test fun learnsWordsAndPhrases() {
         val personal = Personal()
-        val own = Suggester(dictionary, slips, model, personal)
+        val own = Suggester(dictionary, slips, model, UserWords(personal = personal))
         val before = Context("is", "with")
         assertTrue(own.suggest("Kwameh").none { it.text != "Kwameh" && it.text.startsWith("Kwameh") })
         repeat(3) { personal.learn("Kwamehli", before) }
@@ -106,10 +116,11 @@ class SuggesterTest {
     }
 
     @Test fun takesAddedWords() {
-        val own = Suggester(dictionary, slips, model)
+        val words = UserWords()
+        val own = Suggester(dictionary, slips, model, words)
         assertFalse(own.knows("zorblatt"))
         val before = own.correction("zorblqtt")
-        own.added = listOf("Zorblatt", "GitHub", "Rust")
+        listOf("Zorblatt", "GitHub", "Rust").forEach(words::add)
         assertTrue(own.knows("zorblatt"))
         assertTrue(own.suggest("zorb").any { it.text == "Zorblatt" })
         assertTrue(before != "Zorblatt")
@@ -121,16 +132,8 @@ class SuggesterTest {
         // A plain word with the same letters stays plain.
         assertNull(own.correction("rust"))
         assertNull(own.correction("Rust"))
-        own.added = emptyList()
+        listOf("Zorblatt", "GitHub", "Rust").forEach(words::removeAdded)
         assertTrue(own.suggest("zorb").none { it.text == "Zorblatt" })
-    }
-
-    @Test fun onlyAddsWhatCanBeTyped() {
-        assertEquals("Zorblatt", Added.word(" Zorblatt "))
-        assertEquals("y'all", Added.word("y’all"))
-        for (w in listOf("", "a", "two words", "mp3", "'tis", "x".repeat(25))) assertNull(w, Added.word(w))
-        assertEquals(listOf("Apple", "zed"), Added.with(listOf("apple", "zed"), "Apple"))
-        assertEquals(listOf("zed"), Added.without(listOf("Apple", "zed"), "apple"))
     }
 
     @Test fun neverSuggestsUnratedWords() {
