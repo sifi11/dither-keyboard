@@ -63,6 +63,7 @@ object Layouts {
 
     private val delete = Key(Action.Delete, "Delete", 1.5f)
     private val enter = Key(Action.Enter, "Enter", 1.5f)
+    private val toLetters = Key(Action.Show(Page.Letters), "ABC", 1.5f)
 
     /** The row of keys a terminal needs and a phone keyboard lacks. */
     val terminal = listOf(
@@ -73,8 +74,13 @@ object Layouts {
 
     private fun texts(keys: String) = keys.split(" ").map { text(it) }
 
-    /** [comma] is the key left of the space bar: "@" in email fields, "/" in addresses. */
-    fun rows(page: Page, arrangement: Arrangement = Arrangement.QWERTY, numberRow: Boolean = false, comma: String = ","): List<List<Key>> = when (page) {
+    /**
+     * [comma] is the key left of the space bar: "@" in email fields, "/" in addresses. With [commaByPeriod]
+     * it sits just before the full stop instead, on every page, so it stays put when switching.
+     */
+    fun rows(
+        page: Page, arrangement: Arrangement = Arrangement.QWERTY, numberRow: Boolean = false, comma: String = ",", commaByPeriod: Boolean = false,
+    ): List<List<Key>> = when (page) {
         Page.Letters -> {
             val (top, middle, bottom) = arrangement.rows
             listOfNotNull(
@@ -82,7 +88,10 @@ object Layouts {
                 letters(top, digits = !numberRow),
                 letters(middle, digits = false),
                 listOf(Key(Action.Shift, "Shift", 1.5f)) + letters(bottom, digits = false) + delete,
-                bottomRow("?123", Page.Symbols, comma),
+                bottomRow(
+                    Key(Action.Show(Page.Symbols), "?123", 1.5f), Key(Action.Text(comma), comma), commaByPeriod, Key(Action.Show(Page.Emoji), "Emoji"),
+                    Key(Action.Space, "Space", 4f), period = Key(Action.Text("."), ".", alternates = listOf("…", "/", "-", "_", "@", "#")),
+                ),
             )
         }
         // The two symbol pages follow FUTO Keyboard's (futo-keyboard-layouts, Special/symbols.yaml and
@@ -92,20 +101,14 @@ object Layouts {
             texts("% \\ | = [ ] < > { }").takeIf { numberRow },
             texts("@ # $ _ % & - + ( )"),
             listOf(Key(Action.Show(Page.MoreSymbols), "=\\<", 1.5f)) + texts("* \" ' : ; ! ?") + delete,
-            listOf(
-                Key(Action.Show(Page.Letters), "ABC", 1.5f), text(","), Key(Action.Show(Page.Emoji), "Emoji"),
-                Key(Action.Space, "Space", 3f), text("/"), text("."), enter,
-            ),
+            bottomRow(toLetters, text(","), commaByPeriod, Key(Action.Show(Page.Emoji), "Emoji"), Key(Action.Space, "Space", 3f), text("/"), period = text(".")),
         )
         Page.MoreSymbols -> listOfNotNull(
             numbers.takeIf { numberRow },
             texts("~ ` | • √ π ÷ × ¶ ∆"),
             texts("£ ¢ € ¥ ^ ° = { }"),
             listOf(Key(Action.Show(Page.Symbols), "?123", 1.5f)) + texts("\\ © ® ™ ℅ [ ]") + delete,
-            listOf(
-                Key(Action.Show(Page.Letters), "ABC", 1.5f), text(","), text("<"),
-                Key(Action.Space, "Space", 3f), text(">"), text("."), enter,
-            ),
+            bottomRow(toLetters, text(","), commaByPeriod, text("<"), Key(Action.Space, "Space", 3f), text(">"), period = text(".")),
         )
         Page.Number -> listOf(
             listOf("1", "2", "3", "-").map { text(it) },
@@ -116,12 +119,7 @@ object Layouts {
         Page.Emoji -> emptyList()
     }
 
-    private fun bottomRow(label: String, to: Page, comma: String) = listOf(
-        Key(Action.Show(to), label, 1.5f),
-        Key(Action.Text(comma), comma),
-        Key(Action.Show(Page.Emoji), "Emoji"),
-        Key(Action.Space, "Space", 4f),
-        Key(Action.Text("."), ".", alternates = listOf("…", "/", "-", "_", "@", "#")),
-        enter,
-    )
+    /** [page], then [middle] with [comma] on one side of it or the other, then [period] and Enter. */
+    private fun bottomRow(page: Key, comma: Key, commaByPeriod: Boolean, vararg middle: Key, period: Key) =
+        listOf(page) + (if (commaByPeriod) middle.toList() + comma else listOf(comma) + middle) + period + enter
 }

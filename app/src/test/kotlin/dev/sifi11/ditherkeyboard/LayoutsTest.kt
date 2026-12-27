@@ -18,8 +18,8 @@ class LayoutsTest {
     }
 
     @Test fun keysStayInsideAndDoNotOverlap() {
-        for (a in Arrangement.entries) for (page in pages) for (numbers in listOf(false, true)) {
-            val placed = Geometry.place(Layouts.rows(page, a, numbers), 1080f, 150f)
+        for (a in Arrangement.entries) for (page in pages) for (numbers in listOf(false, true)) for (byPeriod in listOf(false, true)) {
+            val placed = Geometry.place(Layouts.rows(page, a, numbers, commaByPeriod = byPeriod), 1080f, 150f)
             for (k in placed) assertTrue("$a $page $k", k.left > -0.5f && k.right < 1080.5f && k.right > k.left)
             for ((_, row) in placed.groupBy { it.top }) row.zipWithNext { l, r -> assertEquals(l.right, r.left, 0.5f) }
         }
@@ -54,6 +54,17 @@ class LayoutsTest {
             labels(Page.MoreSymbols, false),
         )
         assertEquals("1 2 3 4 5 6 7 8 9 0", labels(Page.MoreSymbols, true)[0])
+    }
+
+    @Test fun commaMovesNextToThePeriod() {
+        fun bottom(page: Page, comma: String = ",") = Layouts.rows(page, comma = comma, commaByPeriod = true).last().joinToString(" ") { it.label }
+        assertEquals("?123 Emoji Space , . Enter", bottom(Page.Letters))
+        // Whatever takes the comma's place in a field moves with it.
+        assertEquals("?123 Emoji Space @ . Enter", bottom(Page.Letters, "@"))
+        assertEquals("ABC Emoji Space / , . Enter", bottom(Page.Symbols))
+        assertEquals("ABC < Space > , . Enter", bottom(Page.MoreSymbols))
+        // Off, the letters are as they always were.
+        assertEquals("?123 , Emoji Space . Enter", Layouts.rows(Page.Letters).last().joinToString(" ") { it.label })
     }
 
     @Test fun pagesHaveTheRowsTheKeyboardIsSizedFor() {
