@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -56,7 +59,7 @@ class KeyboardTest {
         device.executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
         device.executeShellCommand("ime enable $ime")
         device.executeShellCommand("ime set $ime")
-        set { settings.mode = "DARK"; settings.palette = "SLATE"; settings.terminalRow = TerminalRow.Auto.name; settings.numberRow = false; settings.dictation = false; settings.added = ""; settings.autocorrect = true; settings.predictions = true; settings.learns = true; settings.swipe = true; DitherKeyboardApp.instance.words.clearLearned() }
+        set { settings.mode = "DARK"; settings.palette = "SLATE"; settings.terminalRow = TerminalRow.Auto.name; settings.numberRow = false; settings.commaByPeriod = false; settings.roundKeys = false; settings.dictation = false; settings.added = ""; settings.autocorrect = true; settings.predictions = true; settings.learns = true; settings.swipe = true; DitherKeyboardApp.instance.words.clearLearned() }
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         field().click()
         key("Space")
@@ -207,6 +210,31 @@ class KeyboardTest {
         type("x")
         val text = field().text
         assertTrue(text, text.length == 5 && !text.endsWith("x"))
+    }
+
+    @Test fun commaMovesNextToThePeriod() {
+        assertTrue(key(",").visibleCenter.x < key("Space").visibleCenter.x)
+        set { settings.commaByPeriod = true }
+        val end = System.currentTimeMillis() + WAIT
+        while (key(",").visibleCenter.x < key("Space").visibleCenter.x) {
+            assertTrue("the comma never moved", System.currentTimeMillis() < end)
+            Thread.sleep(50)
+        }
+        type("hi")
+        tap(",")
+        expect("Hi,")
+        shot("comma")
+    }
+
+    @Test fun keysStayRoundUnderTheFinger() {
+        // Just inside the corner of a key: bare at rest, and filled once the key squares off.
+        val square = corner("Symbols", "square")
+        assertTrue("the key didn't square off", square.first != square.second)
+        set { settings.roundKeys = true }
+        device.waitForIdle()
+        // The first press turned the page, so the key in its place is a new one, with nothing left to dissolve.
+        val round = corner("Letters", "round")
+        assertEquals("the key changed shape", round.first, round.second)
     }
 
     @Test fun ctrlWorksInTheTerminalRow() {
@@ -385,6 +413,41 @@ class KeyboardTest {
         val at = key(desc).visibleCenter
         device.click(at.x, at.y)
         device.waitForIdle()
+    }
+
+    /**
+     * The colour just inside the corner of [desc]'s cap, at rest and with a finger on it. It has to be a wide key at the
+     * left edge: Compose reports narrow ones at the size of a touch target, not where they are drawn.
+     */
+    private fun corner(desc: String, shot: String): Pair<Int, Int> {
+        val key = key(desc).visibleBounds
+        val dp = app.resources.displayMetrics.density
+        fun colour(x: Float, y: Float) = pixels(Rect(x.toInt(), y.toInt(), x.toInt() + 1, y.toInt() + 1)).single()
+        // The cap starts 2.5 by 3.5 dp into the cell. This is outside its corner when round, inside when square.
+        fun corner() = colour(key.left + 4.5f * dp, key.top + 5.5f * dp)
+        // Clear of the letter, so it only changes when the key lights up.
+        fun face() = colour(key.exactCenterX(), key.top + 8f * dp)
+        val rest = corner()
+        val dark = face()
+        val since = SystemClock.uptimeMillis()
+        fun touch(action: Int) {
+            val event = MotionEvent.obtain(since, SystemClock.uptimeMillis(), action, key.exactCenterX(), key.exactCenterY(), 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            instrumentation.uiAutomation.injectInputEvent(event, true)
+            event.recycle()
+        }
+        touch(MotionEvent.ACTION_DOWN)
+        try {
+            val end = System.currentTimeMillis() + WAIT
+            while (face() == dark) {
+                assertTrue("$desc never lit up", System.currentTimeMillis() < end)
+                Thread.sleep(50)
+            }
+            shot(shot)
+            return rest to corner()
+        } finally {
+            touch(MotionEvent.ACTION_UP)
+        }
     }
 
     private fun hold(desc: String) {

@@ -71,8 +71,8 @@ import kotlinx.coroutines.delay
 
 private val stripHeight = 46.dp
 
-/** Keeps the bottom row clear of the hide and switch buttons Android draws below it, so reaching for ?123 or the comma doesn't hit them. */
-private val bottomGap = 16.dp
+/** Keeps the bottom row clear of the hide and switch buttons Android draws below it, by as much as Gboard does, so reaching for ?123 or Enter doesn't hit them. */
+private val bottomGap = 32.dp
 
 /** The whole keyboard: the strip, the terminal row when it's wanted, and the keys or the emoji. [onDark] hears whether the theme is dark. */
 @Composable
@@ -94,8 +94,8 @@ fun Keyboard(state: KeyboardState, settings: Settings, link: LauncherLink, dicta
                 if (state.page == Page.Emoji) {
                     EmojiPanel(state, settings, actions, Modifier.height(height))
                 } else {
-                    val rows = remember(state.page, settings.arrangementValue, settings.numberRow, state.field.comma) {
-                        Layouts.rows(state.page, settings.arrangementValue, settings.numberRow, state.field.comma)
+                    val rows = remember(state.page, settings.arrangementValue, settings.numberRow, state.field.comma, settings.commaByPeriod) {
+                        Layouts.rows(state.page, settings.arrangementValue, settings.numberRow, state.field.comma, settings.commaByPeriod)
                     }
                     KeyPlane(rows, height, state, settings, actions, Modifier.padding(horizontal = 3.dp))
                 }

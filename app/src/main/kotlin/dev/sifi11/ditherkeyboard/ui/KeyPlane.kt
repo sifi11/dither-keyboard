@@ -330,7 +330,7 @@ fun KeyPlane(rows: List<List<Key>>, height: Dp, state: KeyboardState, settings: 
                     val left = cell.left.roundToInt()
                     val top = cell.top.roundToInt()
                     KeyCap(
-                        cell.key, state, glow[i], { act.press(cell.key.action) },
+                        cell.key, state, settings.roundKeys, glow[i], { act.press(cell.key.action) },
                         with(density) {
                             Modifier.offset { IntOffset(left, top) }
                                 .size((cell.right.roundToInt() - left).toDp(), (cell.bottom.roundToInt() - top).toDp())
@@ -397,10 +397,10 @@ private object Tiles {
 
 /**
  * A key. Letters are raised, the rest one step lower, Enter carries the view's one accent. Under the
- * finger the corners square off and the cap fills; on release the fill dissolves in Bayer order.
+ * finger the corners square off, unless [round], and the cap fills; on release the fill dissolves in Bayer order.
  */
 @Composable
-private fun KeyCap(key: Key, state: KeyboardState, glow: Animatable<Float, *>, onClick: () -> Unit, modifier: Modifier) {
+private fun KeyCap(key: Key, state: KeyboardState, round: Boolean, glow: Animatable<Float, *>, onClick: () -> Unit, modifier: Modifier) {
     val colors = Dither.colors
     val intensity = Dither.intensity
     val action = key.action
@@ -438,7 +438,7 @@ private fun KeyCap(key: Key, state: KeyboardState, glow: Animatable<Float, *>, o
                 val path = Path()
                 val stroke = Stroke(1.dp.toPx())
                 val rest = if (action == Action.Enter) size.height / 2 else Radius.s.toPx()
-                val square = 5.dp.toPx()
+                val square = if (round) rest else 5.dp.toPx()
                 onDrawBehind {
                     val g = glow.value
                     val corner = CornerRadius(rest + (square - rest) * g)

@@ -36,6 +36,10 @@ class Settings(context: Context) : WordStore {
     var numberRow by bool("numberRow", false)
     /** The height of one row of keys, in dp. */
     var rowHeight by float("rowHeight", 54f)
+    /** Put the comma beside the full stop instead of left of the space bar. */
+    var commaByPeriod by bool("commaByPeriod", false)
+    /** Keep a key's corners as they are under the finger instead of squaring them off. */
+    var roundKeys by bool("roundKeys", false)
     var terminalRow by string("terminalRow", TerminalRow.Auto.name)
     var haptics by bool("haptics", true)
     /** Show the letter above the finger. */

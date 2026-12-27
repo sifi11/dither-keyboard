@@ -118,6 +118,8 @@ fun SettingsScreen(s: Settings, link: LauncherLink, words: UserWords, learnedCou
             item { Chips { Letters.entries.forEach { a -> DitherChip(a.label, s.arrangementValue == a, { s.arrangement = a.name }) } } }
             item { SegmentedTabs(heights.map { it.first }, heights.indexOfFirst { it.second == s.rowHeight }.coerceAtLeast(0), { s.rowHeight = heights[it].second }) }
             item { Toggle("Number row", "Always show digits above the letters", s.numberRow) { s.numberRow = it } }
+            item { Toggle("Comma next to the full stop", "Instead of left of the space bar", s.commaByPeriod) { s.commaByPeriod = it } }
+            item { Toggle("Keep keys round", "Keys don't turn square when you tap them", s.roundKeys) { s.roundKeys = it } }
             item { Toggle("Letter previews", "Show the letter above your finger", s.previews) { s.previews = it } }
             item { Toggle("Vibrate on keypress", null, s.haptics) { s.haptics = it } }
             item { ListRow("Terminal row", supporting = "Esc, Tab, Ctrl, Alt and arrows") }
