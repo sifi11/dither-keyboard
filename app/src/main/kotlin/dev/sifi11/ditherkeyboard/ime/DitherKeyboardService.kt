@@ -24,6 +24,7 @@ import dev.sifi11.ditherkeyboard.MainActivity
 import dev.sifi11.ditherkeyboard.keys.Action
 import dev.sifi11.ditherkeyboard.keys.Arrangement
 import dev.sifi11.ditherkeyboard.keys.Geometry
+import dev.sifi11.ditherkeyboard.keys.Language
 import dev.sifi11.ditherkeyboard.keys.Page
 import dev.sifi11.ditherkeyboard.typing.Context
 import dev.sifi11.ditherkeyboard.typing.Dictionary
@@ -38,6 +39,8 @@ import dev.sifi11.ditherkeyboard.typing.Tap
 import dev.sifi11.ditherkeyboard.typing.Touched
 import dev.sifi11.ditherkeyboard.typing.Typist
 import dev.sifi11.ditherkeyboard.ui.Keyboard
+import dev.sifi11.ditherkeyboard.ui.SettingsPage
+import java.io.File
 import kotlin.math.max
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,7 +59,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val settings get() = DitherKeyboardApp.instance.settings
-    private val words get() = DitherKeyboardApp.instance.words
+    private val words get() = DitherKeyboardApp.instance.words(state.language)
     private val link get() = DitherKeyboardApp.instance.link
     private val state = KeyboardState()
     private val dictation = Dictation(this, ::heard)
@@ -64,7 +67,8 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
     private var spoken = Spoken()
 
     private var suggester: Suggester? = null
-    private var suggesterFor: Arrangement? = null
+    /** What [suggester] was made from: a language, its keys and its pack. */
+    private var suggesterFor: Triple<Language, Arrangement, File?>? = null
     private var suggesting: Job? = null
     /** What the last swipe could have been, likeliest first. */
     private var swiped = emptyList<String>()
@@ -93,6 +97,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         onKept = { word -> words.putBack(word, remember = !state.field.private) }
         onWord = { word -> if (learning()) words.finished(word, context) }
         onErase = { words.erased() }
+        elides = { word -> word.length > 1 && word.last() == '\'' && Dictionary.fold(word.dropLast(1)) in state.language.elisions }
     }
 
     override fun onCreate() {
@@ -139,6 +144,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         val field = Field.of(info)
         // Some apps restart input after every letter; that shouldn't throw the user off the symbols page.
         if (!restarting || field != state.field) state.page = field.page
+        chooseLanguage(field, again = restarting && field == state.field)
         state.field = field
         state.ctrl = false
         state.alt = false
@@ -156,6 +162,14 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         state.swipes = false
         if (typist.composes) loadSuggester()
         refreshSuggestions()
+    }
+
+    /** The user's language, or one with Latin letters where they are needed. If [again], whichever is in use may stay. */
+    private fun chooseLanguage(field: Field, again: Boolean) {
+        val own = if (field.latin) settings.latinLanguage else settings.language
+        val on = settings.languages
+        state.languages = if (own in on) on else listOf(own) + on
+        if (!again || state.language !in state.languages) state.language = own
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -217,6 +231,11 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
                 typist.finish()
                 sendKey(action.code, meta() or if (state.shift != Shift.Off && action.code == KeyEvent.KEYCODE_TAB) KeyEvent.META_SHIFT_ON else 0)
                 releaseModifiers()
+            }
+            Action.NextLanguage -> {
+                val on = state.languages
+                switchLanguage(on[(on.indexOf(state.language) + 1) % on.size])
+                return
             }
             is Action.Show -> {
                 state.page = action.page
@@ -383,18 +402,28 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
     // --- Suggestions ---
 
     private fun loadSuggester() {
-        val arrangement = settings.arrangementValue
-        if (suggester != null && suggesterFor == arrangement) {
-            state.swipes = settings.swipe
+        val app = DitherKeyboardApp.instance
+        val language = state.language
+        val arrangement = settings.arrangement(language)
+        val wanted = Triple(language, arrangement, app.packs.file(language))
+        if (suggesterFor == wanted) {
+            state.swipes = settings.swipe && suggester != null
             return
         }
+        // Another language's words are no use, and take up room.
+        suggester = null
+        suggesterFor = wanted
+        state.swipes = false
         scope.launch {
-            val app = DitherKeyboardApp.instance
-            val model = app.model
+            val data = app.data(language).await()
+            // The language may have changed while the words loaded.
+            if (suggesterFor != wanted || data == null) return@launch
             val centres = Geometry.centres(arrangement)
-            suggester = Suggester(app.dictionary.await(), Slips(centres), model.await(), words, swiper = Swiper(centres))
-            suggesterFor = arrangement
-            // The field may have changed while the words loaded.
+            suggester = Suggester(
+                data.dictionary, Slips(centres), data.model, app.words(language), swiper = Swiper(centres),
+                aboveSpace = Geometry.aboveSpace(arrangement), elisions = language.elisions,
+            )
+            // So may the field.
             state.swipes = typist.composes && settings.swipe
             refreshSuggestions()
         }
@@ -529,7 +558,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
             // A terminal would take half-heard words as typed, so they only go in once they're final.
             live = !state.field.raw,
         )
-        if (!dictation.start()) askForMicrophone()
+        if (!dictation.start(Dictation.tag(state.language))) askForMicrophone()
     }
 
     /** The microphone permission can only be asked for from an activity. */
@@ -566,8 +595,26 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
 
     override fun switchKeyboard() { switchToNextInputMethod(false) }
 
-    override fun openSettings() {
-        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    override fun switchLanguage(to: Language) {
+        quiet()
+        // The word in progress belongs to the language it was typed in.
+        typist.finish()
+        words.settle()
+        state.language = to
+        // In a password field it's only for that field.
+        if (!state.field.latin) settings.use(to)
+        state.page = Page.Letters
+        if (typist.composes) loadSuggester()
+        refreshSuggestions()
+    }
+
+    override fun openSettings() = openSettings(null)
+    override fun openLanguageSettings() = openSettings(SettingsPage.Languages)
+
+    private fun openSettings(page: SettingsPage?) {
+        val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (page != null) intent.putExtra(MainActivity.PAGE, page.name)
+        startActivity(intent)
         requestHideSelf(0)
     }
 

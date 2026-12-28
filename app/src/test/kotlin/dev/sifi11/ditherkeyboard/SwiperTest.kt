@@ -42,7 +42,7 @@ class SwiperTest {
     }
 
     @Test fun readsEveryLayout() {
-        for (a in Arrangement.entries) for (row in listOf(false, true)) assertEquals("$a", "keyboard", suggester(a).swipe(path("keyboard", a, row)).first())
+        for (a in Arrangement.entries - Arrangement.RUSSIAN) for (row in listOf(false, true)) assertEquals("$a", "keyboard", suggester(a).swipe(path("keyboard", a, row)).first())
     }
 
     @Test fun theWordsBeforeDecide() {

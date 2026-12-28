@@ -16,8 +16,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import design.dither.theme.DitherTheme
+import dev.sifi11.ditherkeyboard.keys.Language
+import dev.sifi11.ditherkeyboard.ui.SettingsHost
+import dev.sifi11.ditherkeyboard.ui.SettingsPage
 import dev.sifi11.ditherkeyboard.ui.SettingsScreen
 import dev.sifi11.ditherkeyboard.ui.Setup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Setup and settings, and where the keyboard sends the user to allow the microphone. */
 class MainActivity : ComponentActivity() {
@@ -42,15 +48,48 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var page by mutableStateOf(SettingsPage.Home)
+    /** The one whose settings are open, on [SettingsPage.Languages]. */
+    private var language by mutableStateOf<Language?>(null)
+    private var picked by mutableStateOf<String?>(null)
+
+    private val pickPack = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val app = DitherKeyboardApp.instance
+        picked = "Checking the file…"
+        // Outlives the activity, as turning the phone shouldn't lose the file.
+        app.scope.launch {
+            val got = withContext(Dispatchers.IO) { runCatching { app.contentResolver.openInputStream(uri)?.use(app.packs::install) }.getOrNull() }
+            picked = if (got == null) "That file isn't a language for this version of the keyboard" else "That was ${got.label}, which is ready now"
+        }
+    }
+
+    private fun go(to: SettingsPage, of: Language?) {
+        page = to
+        language = of
+        picked = null
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(PAGE, page.name)
+        outState.putString("language", language?.code)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setup = readSetup()
         microphone = readMicrophone()
-        val settings = DitherKeyboardApp.instance.settings
+        val app = DitherKeyboardApp.instance
+        val settings = app.settings
+        if (savedInstanceState != null) {
+            page = SettingsPage.entries.firstOrNull { it.name == savedInstanceState.getString(PAGE) } ?: SettingsPage.Home
+            language = savedInstanceState.getString("language")?.let(Language::of)
+        }
         setContent {
             DitherTheme(settings.look.palette, settings.look.mode, settings.look.dither) {
-                SettingsScreen(settings, DitherKeyboardApp.instance.link, DitherKeyboardApp.instance.words, DitherKeyboardApp.instance.learned.size, setup, microphone, ::requestMicrophone)
+                SettingsScreen(app, page, language, SettingsHost(setup, microphone, ::requestMicrophone, picked) { pickPack.launch(arrayOf("*/*")) }, ::go)
             }
         }
         if (savedInstanceState == null) answer(intent)
@@ -62,6 +101,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun answer(intent: Intent?) {
+        intent?.getStringExtra(PAGE)?.let { name -> SettingsPage.entries.firstOrNull { it.name == name } }?.let { go(it, null) }
+        intent?.removeExtra(PAGE)
         if (intent?.getBooleanExtra(ASK_MICROPHONE, false) != true) return
         returnAfterMicrophone = intent.getBooleanExtra(GO_BACK, false)
         intent.removeExtra(ASK_MICROPHONE)
@@ -104,6 +145,8 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        /** Extra with the name of the [SettingsPage] to open. */
+        const val PAGE = "dev.sifi11.ditherkeyboard.PAGE"
         /** Extra the keyboard sets to have the microphone permission asked for. */
         const val ASK_MICROPHONE = "dev.sifi11.ditherkeyboard.ASK_MICROPHONE"
         /** With [ASK_MICROPHONE]: the keyboard was open in another app, to go back to once the microphone is allowed. */

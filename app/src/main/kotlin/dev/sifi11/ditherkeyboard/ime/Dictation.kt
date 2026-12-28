@@ -12,6 +12,7 @@ import android.speech.SpeechRecognizer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.sifi11.ditherkeyboard.keys.Language
 import java.util.Locale
 
 /**
@@ -30,20 +31,23 @@ class Dictation(private val context: Context, private val onWords: (text: String
     var problem by mutableStateOf<String?>(null); private set
 
     private var recognizer: SpeechRecognizer? = null
-    /** The phone's own recognizer was tried and can't do this language, so use the system one. */
-    private var skipOnDevice = false
+    /** The languages the phone's own recognizer was tried for and can't do, so the system one is used. */
+    private val skipOnDevice = HashSet<String>()
+    /** What is being listened for, as a language tag. */
+    private var tag = ""
     private var heard = ""
 
     fun permitted() = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private fun onDeviceAvailable() = Companion.onDeviceAvailable(context)
 
-    /** Starts listening. False when the microphone permission is missing; the caller has to ask for it. */
-    fun start(): Boolean {
+    /** Starts listening for the language [tag] names. False when the microphone permission is missing; the caller has to ask for it. */
+    fun start(tag: String): Boolean {
         if (!permitted()) return false
+        this.tag = tag
         end(type = false)
         problem = null
-        val onDevice = !skipOnDevice && onDeviceAvailable()
+        val onDevice = tag !in skipOnDevice && onDeviceAvailable()
         val made = runCatching {
             when {
                 onDevice -> SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
@@ -52,7 +56,7 @@ class Dictation(private val context: Context, private val onWords: (text: String
             }
         }.getOrNull()
         if (made == null) {
-            problem = if (skipOnDevice) "Voice typing can't do this language yet" else "This phone has no speech recognition"
+            problem = if (tag in skipOnDevice) "Voice typing can't do this language yet" else "This phone has no speech recognition"
             return true
         }
         recognizer = made
@@ -88,7 +92,7 @@ class Dictation(private val context: Context, private val onWords: (text: String
 
     private fun intent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
         .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
@@ -130,9 +134,9 @@ class Dictation(private val context: Context, private val onWords: (text: String
             if (onDevice && language && heard.isEmpty()) {
                 // The phone's recognizer hasn't got this language, so use the system one. Asking it to download
                 // the language here would put Android's download dialog over the app being typed in.
-                skipOnDevice = true
+                skipOnDevice += tag
                 end(type = false)
-                start()
+                start(tag)
                 return
             }
             fail(from, message(error))
@@ -140,6 +144,10 @@ class Dictation(private val context: Context, private val onWords: (text: String
     }
 
     companion object {
+        /** The tag to ask for [language] by: the phone's own if it is that language, which also says where it is from. */
+        fun tag(language: Language, phone: Locale = Locale.getDefault()): String =
+            if (phone.language == language.code) phone.toLanguageTag() else language.tag
+
         /** Whether the phone has any speech recognition to use. */
         fun available(context: Context) = onDeviceAvailable(context) || SpeechRecognizer.isRecognitionAvailable(context)
 

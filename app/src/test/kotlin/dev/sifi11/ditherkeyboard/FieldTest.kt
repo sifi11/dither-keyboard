@@ -2,8 +2,11 @@ package dev.sifi11.ditherkeyboard
 
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
+import dev.sifi11.ditherkeyboard.ime.Dictation
 import dev.sifi11.ditherkeyboard.ime.EnterKind
 import dev.sifi11.ditherkeyboard.ime.Field
+import dev.sifi11.ditherkeyboard.keys.Language
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -40,6 +43,23 @@ class FieldTest {
         )) assertFalse(field(text or variation, GOOGLE).suggests)
         assertFalse(field(InputType.TYPE_CLASS_NUMBER, GOOGLE).suggests)
         assertFalse(field(0, GOOGLE).suggests)
+    }
+
+    @Test fun passwordsAndAddressesNeedLatinLetters() {
+        assertFalse(field(text).latin)
+        assertFalse(field(quiet).latin)
+        for (variation in listOf(InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_URI)) {
+            assertTrue(field(text or variation).latin)
+        }
+        assertTrue(field(0).latin)
+        // The Google app's search box is an address too, but people search in their own language.
+        assertFalse(field(address, GOOGLE).latin)
+    }
+
+    @Test fun voiceTypingListensInTheKeyboardsLanguage() {
+        assertEquals("ru-RU", Dictation.tag(Language.Russian, Locale.UK))
+        assertEquals("en-GB", Dictation.tag(Language.English, Locale.UK))
+        assertEquals("pt-PT", Dictation.tag(Language.Portuguese, Locale.forLanguageTag("pt-PT")))
     }
 
     private companion object {

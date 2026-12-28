@@ -29,6 +29,8 @@ class Typist(private val editor: Editor) {
     var correct: (String) -> String? = { null }
     /** The user took back a correction of this word. */
     var onKept: (String) -> Unit = {}
+    /** Whether the word in progress is only the start of one, as "l'" is. */
+    var elides: (String) -> Boolean = { false }
     /** A word is finished, and in the text like this. */
     var onWord: (String) -> Unit = {}
     /** The text just before the cursor is being deleted, where the last finished word is. */
@@ -102,7 +104,8 @@ class Typist(private val editor: Editor) {
 
     /** Puts in a swiped word, which stays in progress so another can take its place. Spaces itself from what is before it. */
     fun swipe(text: String) {
-        if (word.isNotEmpty()) end(" ", correcting = true) else if (needsSpace()) editor.commit(" ")
+        // A word goes straight on after "l'".
+        if (elides(word)) finish() else if (word.isNotEmpty()) end(" ", correcting = true) else if (needsSpace()) editor.commit(" ")
         undo = null
         spaced = false
         picked = false

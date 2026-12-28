@@ -50,6 +50,21 @@ class UserWordsTest {
         assertEquals(setOf("teh"), old.lists.kept)
     }
 
+    @Test fun addedWordsCountInEveryLanguageAndTheRestInTheirOwn() {
+        // As Settings.store shares them out.
+        val other = object : WordStore {
+            override var added by store::added
+            override var kept = ""
+        }
+        val russian = UserWords(other)
+        words.add("Zorblat")
+        assertTrue("zorblat" in russian.lists.added)
+        russian.keep("мои", remember = true)
+        assertFalse(kept("мои"))
+        // Two words, not one with and without an accent.
+        assertFalse("мой" in russian.lists.kept)
+    }
+
     @Test fun savesNothingFromAPrivateField() {
         words.keep("teh", remember = false)
         assertTrue(kept("teh"))

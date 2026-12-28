@@ -25,10 +25,12 @@ class Swiper(private val centres: Map<Char, Pair<Float, Float>>, private val tip
         val py = FloatArray(STEPS)
         resample(FloatArray(path.size) { path[it].x }, FloatArray(path.size) { path[it].y }, path.size, length, px, py)
 
-        val at = arrayOfNulls<Pair<Float, Float>>(128)
-        for ((c, to) in centres) if (c.code < 128) at[c.code] = to
-        val starts = BooleanArray(128) { near(at[it], path.first()) }
-        val ends = BooleanArray(128) { near(at[it], path.last()) }
+        val at = arrayOfNulls<Pair<Float, Float>>(Letters.SLOTS)
+        for ((c, to) in centres) Letters.slot(c).let { if (it >= 0) at[it] = to }
+        // Accented letters with a key of their own ("ñ") are swiped through that one.
+        val accented = centres.filterKeys { Letters.slot(it) < 0 }
+        val starts = BooleanArray(Letters.SLOTS) { near(at[it], path.first()) }
+        val ends = BooleanArray(Letters.SLOTS) { near(at[it], path.last()) }
 
         val wx = FloatArray(Dictionary.MAX_LENGTH)
         val wy = FloatArray(Dictionary.MAX_LENGTH)
@@ -40,15 +42,21 @@ class Swiper(private val centres: Map<Char, Pair<Float, Float>>, private val tip
         for (i in 0 until dictionary.size) {
             val w = dictionary.folded(i)
             if (w.length < 2 || w.length > Dictionary.MAX_LENGTH || dictionary.frequency(i) == 0) continue
-            val first = w[0].code
-            val last = w[w.length - 1].code
-            if (first >= 128 || last >= 128 || !starts[first] || !ends[last]) continue
+            val spelled = if (accented.isEmpty()) w else dictionary.word(i).let { word -> if (word.length == w.length && word.any { it.lowercaseChar() in accented }) word.lowercase() else w }
+            if (spelled === w) {
+                val first = Letters.slot(w[0])
+                val last = Letters.slot(w[w.length - 1])
+                if (first < 0 || last < 0 || !starts[first] || !ends[last]) continue
+            } else if (!near(accented[spelled[0]] ?: place(at, w[0]), path.first()) || !near(accented[spelled[w.length - 1]] ?: place(at, w[w.length - 1]), path.last())) {
+                continue
+            }
             // Doubled letters and apostrophes leave no mark on a swipe.
             var n = 0
             var whole = true
-            for (c in w) {
+            for (k in w.indices) {
+                val c = w[k]
                 if (c == '\'') continue
-                val to = if (c.code < 128) at[c.code] else null
+                val to = (if (spelled === w) null else accented[spelled[k]]) ?: place(at, c)
                 if (to == null) {
                     whole = false
                     break
@@ -104,6 +112,8 @@ class Swiper(private val centres: Map<Char, Pair<Float, Float>>, private val tip
         }
         return above[STEPS - 1] / STEPS
     }
+
+    private fun place(at: Array<Pair<Float, Float>?>, c: Char) = Letters.slot(c).let { if (it < 0) null else at[it] }
 
     private fun square(x: Float) = x * x
 

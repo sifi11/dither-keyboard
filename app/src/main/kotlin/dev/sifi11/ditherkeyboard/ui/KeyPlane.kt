@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
@@ -195,6 +196,13 @@ fun KeyPlane(rows: List<List<Key>>, height: Dp, state: KeyboardState, settings: 
                                 choices = Choices(options, left, each, cell.top - previewHeight.toPx(), selected)
                                 buzz(HapticFeedbackConstants.LONG_PRESS)
                             }
+                            cell.key.held != null -> scope.launch {
+                                delay(HOLD)
+                                touch.done = true
+                                light(touch.index, false)
+                                buzz(HapticFeedbackConstants.LONG_PRESS)
+                                act.press(cell.key.held)
+                            }
                             else -> null
                         }
                     }
@@ -221,7 +229,7 @@ fun KeyPlane(rows: List<List<Key>>, height: Dp, state: KeyboardState, settings: 
                         when (val action = placed[touch.index].key.action) {
                             is Action.Text -> if (picked != null) act.type(picked.options[picked.selected]) else act.press(action, tap(touch))
                             Action.Space -> if (!touch.dragged) act.press(action)
-                            Action.Enter, is Action.Show -> act.press(action)
+                            Action.Enter, Action.NextLanguage, is Action.Show -> act.press(action)
                             else -> Unit
                         }
                     }
@@ -330,7 +338,7 @@ fun KeyPlane(rows: List<List<Key>>, height: Dp, state: KeyboardState, settings: 
                     val left = cell.left.roundToInt()
                     val top = cell.top.roundToInt()
                     KeyCap(
-                        cell.key, state, settings.roundKeys, glow[i], { act.press(cell.key.action) },
+                        cell.key, state, settings.roundKeys, glow[i], { act.press(it) },
                         with(density) {
                             Modifier.offset { IntOffset(left, top) }
                                 .size((cell.right.roundToInt() - left).toDp(), (cell.bottom.roundToInt() - top).toDp())
@@ -400,7 +408,7 @@ private object Tiles {
  * finger the corners square off, unless [round], and the cap fills; on release the fill dissolves in Bayer order.
  */
 @Composable
-private fun KeyCap(key: Key, state: KeyboardState, round: Boolean, glow: Animatable<Float, *>, onClick: () -> Unit, modifier: Modifier) {
+private fun KeyCap(key: Key, state: KeyboardState, round: Boolean, glow: Animatable<Float, *>, press: (Action) -> Unit, modifier: Modifier) {
     val colors = Dither.colors
     val intensity = Dither.intensity
     val action = key.action
@@ -430,7 +438,8 @@ private fun KeyCap(key: Key, state: KeyboardState, round: Boolean, glow: Animata
                 contentDescription = spoken
                 role = Role.Button
                 if (active) stateDescription = if (state.shift == Shift.Lock && action == Action.Shift) "Locked" else "On"
-                onClick { onClick(); true }
+                onClick { press(action); true }
+                key.held?.let { held -> onLongClick(if (held == Action.Show(Page.Emoji)) "Emoji" else "Languages") { press(held); true } }
             }
             .padding(horizontal = 2.5.dp, vertical = 3.5.dp)
             .drawWithCache {
@@ -462,11 +471,14 @@ private fun KeyCap(key: Key, state: KeyboardState, round: Boolean, glow: Animata
         val glyph = glyph(action, state)
         when {
             glyph != null -> Icon(glyph, null, Modifier.size(if (action is Action.Raw) 16.dp else 20.dp), tint = tint)
-            action == Action.Space -> Unit
+            action == Action.Space -> if (state.languages.size > 1 && state.page == Page.Letters) {
+                Text(state.language.ownName, style = Dither.type.small, color = colors.textSecondary, maxLines = 1, softWrap = false)
+            }
             action is Action.Text && label.length == 1 && label[0].isLetter() -> Text(label, style = Dither.type.title.copy(fontSize = 21.sp, letterSpacing = 0.sp), color = tint, maxLines = 1)
             action is Action.Text -> Text(label, style = Dither.type.mono.copy(fontSize = 19.sp, lineHeight = 24.sp), color = tint, maxLines = 1)
             else -> Text(label, style = Dither.type.button, color = tint, maxLines = 1, softWrap = false)
         }
+        if (key.held == Action.Show(Page.Emoji)) Icon(Glyphs.Emoji, null, Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 5.dp).size(9.dp), tint = colors.textTertiary)
         if (key.hint != null) Text(key.hint, Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 5.dp), style = Dither.type.monoSmall, color = colors.textTertiary)
     }
 }
@@ -486,6 +498,7 @@ private fun glyph(action: Action, state: KeyboardState): ImageVector? = when (ac
         EnterKind.Done -> Glyphs.Done
     }
     Action.Show(Page.Emoji) -> Glyphs.Emoji
+    Action.NextLanguage -> Glyphs.Switch
     Action.Raw(Layouts.LEFT) -> Glyphs.Left
     Action.Raw(Layouts.RIGHT) -> Glyphs.Right
     Action.Raw(Layouts.UP) -> Glyphs.Up
@@ -501,6 +514,7 @@ private fun describe(key: Key, label: String, state: KeyboardState) = when (val 
         Page.MoreSymbols -> "More symbols"
         Page.Number -> "Numbers"
         Page.Emoji -> "Emoji"
+        Page.Languages -> "Languages"
     }
     else -> label
 }

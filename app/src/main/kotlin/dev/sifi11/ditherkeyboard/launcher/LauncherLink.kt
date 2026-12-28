@@ -9,9 +9,13 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.sifi11.ditherkeyboard.data.Packs
 import dev.sifi11.ditherkeyboard.data.Settings
+import dev.sifi11.ditherkeyboard.keys.Language
+import java.io.InputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,6 +40,9 @@ data class Update(val state: State, val version: String = "", val fraction: Floa
     }
 }
 
+/** How far the launcher is with fetching a language pack. [problem] says why it stopped. */
+data class Fetch(val fraction: Float = 0f, val problem: String? = null)
+
 /**
  * The connection to Dither Launcher: a content provider in the launcher, at `<its package>.link`.
  * It takes these calls, and announces changes on its URI:
@@ -46,11 +53,18 @@ data class Update(val state: State, val version: String = "", val fraction: Floa
  * - `run`, with that id: its `state` (`working`, `done` or `failed`) and, when done, its `answer`.
  * - `update`, with `check`, `download` or nothing: does that for this keyboard's own update, and answers
  *   with how far it is, as in [Update]. The launcher does it because the keyboard has no internet access.
+ * - `language`, with a language's code: how far that language's pack is, as `state` (`idle`, `downloading`,
+ *   `ready` or `failed`), `fraction` and `message`. With `action` set to `download` it is fetched from the
+ *   GitHub pre-release named by `release`; once `ready` it is read from `language/<code>` under the link's
+ *   URI, and `done` lets the launcher delete it. Without a code it only says the launcher can do this.
  *
  * Nothing typed goes over it, except text the user selects and asks about.
  * Used from the main thread; the calls themselves happen off it.
  */
-class LauncherLink(private val context: Context, private val settings: Settings, private val scope: CoroutineScope) {
+class LauncherLink(private val context: Context, private val settings: Settings, private val scope: CoroutineScope,
+    /** Takes in a language pack, off the main thread. Null if it wasn't one. */
+    private val install: (InputStream) -> Language?,
+) {
     /** Packages that may be the launcher. Tests put their own here. */
     internal var candidates = listOf("dev.sifi11.ditherlauncher", "dev.sifi11.ditherlauncher.debug")
 
@@ -63,6 +77,10 @@ class LauncherLink(private val context: Context, private val settings: Settings,
     var update by mutableStateOf<Update?>(null); private set
     /** Whether [update] is on screen, and worth asking about. */
     var showsUpdate = false
+    /** Whether the launcher can fetch language packs. */
+    var fetches by mutableStateOf(false); private set
+    /** The packs it is fetching, or couldn't. */
+    val fetching = mutableStateMapOf<Language, Fetch>()
 
     // One at a time, so changes arrive in the order they were made.
     private val calls = Dispatchers.IO.limitedParallelism(1)
@@ -95,6 +113,8 @@ class LauncherLink(private val context: Context, private val settings: Settings,
             linked = false
             asked = null
             update = null
+            fetches = false
+            fetching.clear()
             settings.launcherLook = null
             return
         }
@@ -104,6 +124,8 @@ class LauncherLink(private val context: Context, private val settings: Settings,
         // A change still on its way to the launcher is newer than this.
         if (state != null && pushes == 0) settings.launcherLook = look(state)
         if (showsUpdate) update = update(call(target, "update"))
+        fetches = call(target, "language") != null
+        for ((language, fetch) in fetching.toMap()) if (fetch.problem == null) follow(target, language, call(target, "language", language.code))
         val task = asked ?: return
         if (task.id == null || task.state != Asked.State.Working) return
         val run = call(target, "run", task.id) ?: return
@@ -142,6 +164,36 @@ class LauncherLink(private val context: Context, private val settings: Settings,
     private fun updating(action: String) {
         val target = launcher ?: return
         scope.launch { update = update(call(target, "update", action)) }
+    }
+
+    /** Has the launcher download the pack for [language]. It is taken in when it's there. */
+    fun fetch(language: Language) {
+        val target = launcher ?: return
+        fetching[language] = Fetch()
+        scope.launch { follow(target, language, call(target, "language", language.code, action("download"))) }
+    }
+
+    private suspend fun follow(target: String, language: Language, answer: Bundle?) {
+        // It may have come in while the launcher was answering.
+        if (language !in fetching) return
+        when (answer?.getString("state")) {
+            "downloading" -> fetching[language] = Fetch(answer.getFloat("fraction").takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f)
+            "ready" -> {
+                val got = withContext(calls) {
+                    runCatching { context.contentResolver.openInputStream(Uri.parse("content://$target.link/language/${language.code}"))?.use(install) }
+                        .onFailure { Log.w("DitherLink", "Couldn't take in ${language.code}", it) }.getOrNull()
+                }
+                call(target, "language", language.code, action("done"))
+                if (got == language) fetching.remove(language) else if (language in fetching) fetching[language] = Fetch(problem = "The download was damaged or is a different version")
+            }
+            "failed" -> fetching[language] = Fetch(problem = answer.getString("message")?.takeIf { it.isNotEmpty() } ?: "The download failed")
+            else -> fetching[language] = Fetch(problem = "The download stopped")
+        }
+    }
+
+    private fun action(name: String) = Bundle().apply {
+        putString("action", name)
+        putString("release", Packs.RELEASE)
     }
 
     /** What opens the launcher to install the downloaded update. Android's questions appear over its screen. */

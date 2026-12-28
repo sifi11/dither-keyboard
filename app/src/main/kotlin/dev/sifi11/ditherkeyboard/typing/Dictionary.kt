@@ -5,7 +5,7 @@ import java.text.Normalizer
 import kotlin.math.min
 
 /**
- * English words with how common they are (0..255), searched by a weighted edit distance.
+ * A language's words with how common they are (0..255), searched by a weighted edit distance.
  *
  * Words are kept sorted by their folded form, so neighbours share prefixes: the distance table is
  * only recomputed from the first letter that differs, and a whole run of words is skipped once their
@@ -68,7 +68,7 @@ class Dictionary(words: List<Pair<String, Int>>) {
         val n = t.length
         if (n == 0 || n > MAX_LENGTH) return emptyList()
         val max = limitFor(n)
-        val slip = slips.costs(t, taps)
+        val slip = slips.costs(t, taps, typed.lowercase())
 
         val rows = Array(MAX_LENGTH + 2) { FloatArray(n + 1) }
         for (j in 1..n) rows[0][j] = rows[0][j - 1] + extra(t, j - 1)
@@ -98,7 +98,7 @@ class Dictionary(words: List<Pair<String, Int>>) {
                 var lowest = row[0]
                 for (j in 1..n) {
                     val k = t[j - 1]
-                    var v = above[j - 1] + (if (k == c) 0f else if (c.code < 128) slip[(j - 1) * 128 + c.code] else Slips.FAR) + if (k != c && d == 0 && j == 1) FIRST else 0f
+                    var v = above[j - 1] + (if (k == c) 0f else slip(slip, j - 1, c)) + if (k != c && d == 0 && j == 1) FIRST else 0f
                     v = min(v, above[j] + missing(w, d))
                     v = min(v, row[j - 1] + extra(t, j - 1))
                     if (d > 0 && j > 1 && k == w[d - 1] && t[j - 2] == c && k != c) v = min(v, rows[d - 1][j - 2] + SWAP)
@@ -156,12 +156,19 @@ class Dictionary(words: List<Pair<String, Int>>) {
         /** The cost of a typed letter the word doesn't have. */
         private fun extra(t: String, i: Int) = if (i > 0 && t[i - 1] == t[i]) 0.45f else 0.8f
 
+        private fun slip(costs: FloatArray, at: Int, meant: Char): Float {
+            val slot = Letters.slot(meant)
+            return if (slot < 0) Slips.FAR else costs[at * Letters.SLOTS + slot]
+        }
+
         private val marks = Regex("\\p{Mn}+")
 
-        /** Lower case, without accents. */
+        /** Lower case, without accents. "й" isn't an accented "и" but a letter of its own. The same as fold in tools/languages.py. */
         fun fold(word: String): String {
             val lower = word.lowercase().replace('’', '\'')
-            return if (lower.all { it.code < 128 }) lower else Normalizer.normalize(lower, Normalizer.Form.NFD).replace(marks, "")
+            if (lower.all { it.code < 128 }) return lower
+            val single = lower.replace("ß", "ss").replace("œ", "oe").replace("æ", "ae")
+            return Normalizer.normalize(single, Normalizer.Form.NFD).replace("и\u0306", "й").replace(marks, "")
         }
 
         /** Reads "word<TAB>frequency" lines, as tools/build-words.py writes them. */

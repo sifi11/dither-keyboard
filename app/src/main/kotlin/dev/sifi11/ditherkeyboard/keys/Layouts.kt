@@ -12,9 +12,11 @@ sealed interface Action {
     data object Space : Action
     data object Ctrl : Action
     data object Alt : Action
+    /** Goes on to the next language. */
+    data object NextLanguage : Action
 }
 
-enum class Page { Letters, Symbols, MoreSymbols, Number, Emoji }
+enum class Page { Letters, Symbols, MoreSymbols, Number, Emoji, Languages }
 
 /** [weight] is the key's width in letter keys. [alternates] appear when it is held. */
 data class Key(
@@ -24,6 +26,10 @@ data class Key(
     val alternates: List<String> = emptyList(),
     /** Drawn small in the corner: what holding the key gives first. */
     val hint: String? = null,
+    /** One of the alphabet's, which a swipe can go through. */
+    val letter: Boolean = false,
+    /** What holding the key does, for one without [alternates]. */
+    val held: Action? = null,
 )
 
 /** The letter arrangements. [rows] are upper-middle-lower. */
@@ -31,6 +37,17 @@ enum class Arrangement(val label: String, val rows: List<String>) {
     QWERTY("QWERTY", listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")),
     QWERTZ("QWERTZ", listOf("qwertzuiop", "asdfghjkl", "yxcvbnm")),
     AZERTY("AZERTY", listOf("azertyuiop", "qsdfghjklm", "wxcvbn")),
+    SPANISH("QWERTY with ñ", listOf("qwertyuiop", "asdfghjklñ", "zxcvbnm")),
+    GERMAN("QWERTZ with ä ö ü", listOf("qwertzuiopü", "asdfghjklöä", "yxcvbnm")),
+    RUSSIAN("ЙЦУКЕН", listOf("йцукенгшщзх", "фывапролджэ", "ячсмитьбю"));
+
+    /** How many letter keys fit across. */
+    val columns = maxOf(10, rows.maxOf { it.length })
+
+    companion object {
+        /** Those with the English alphabet and nothing else. */
+        val plain = listOf(QWERTY, QWERTZ, AZERTY)
+    }
 }
 
 object Layouts {
@@ -45,6 +62,7 @@ object Layouts {
     private val accents = mapOf(
         'a' to "àáâäæãåā", 'c' to "çćč", 'e' to "éèêëēę", 'i' to "íìîïī", 'l' to "ł", 'n' to "ñń",
         'o' to "óòôöõøœō", 's' to "ßśš", 'u' to "úùûüū", 'y' to "ýÿ", 'z' to "žźż",
+        'е' to "ё", 'ь' to "ъ",
     )
     /** Mostly FUTO Keyboard's: its symbol pages spell out "#", "-", "+", "•", "π", "¶", "^" and "°". */
     private val symbolAlternates = mapOf(
@@ -56,9 +74,10 @@ object Layouts {
     private fun text(s: String, weight: Float = 1f) =
         Key(Action.Text(s), s, weight, symbolAlternates[s]?.map { it.toString() }.orEmpty())
 
-    private fun letters(row: String, digits: Boolean) = row.mapIndexed { i, c ->
+    private fun letters(row: String, digits: Boolean, first: String) = row.mapIndexed { i, c ->
         val digit = if (digits && i < 10) "1234567890"[i].toString() else null
-        Key(Action.Text(c.toString()), c.toString(), alternates = listOfNotNull(digit) + accents[c].orEmpty().map { it.toString() }, hint = digit)
+        val others = accents[c].orEmpty().toList().sortedBy { first.indexOf(it).let { at -> if (at < 0) first.length else at } }
+        Key(Action.Text(c.toString()), c.toString(), alternates = listOfNotNull(digit) + others.map { it.toString() }, hint = digit, letter = true)
     }
 
     private val delete = Key(Action.Delete, "Delete", 1.5f)
@@ -77,20 +96,28 @@ object Layouts {
     /**
      * [comma] is the key left of the space bar: "@" in email fields, "/" in addresses. With [commaByPeriod]
      * it sits just before the full stop instead, on every page, so it stays put when switching.
+     * [accents] are the ones to offer first. With [languages] to switch between, a globe takes the emoji
+     * key's place among the letters, and holding the comma opens the emoji.
      */
     fun rows(
         page: Page, arrangement: Arrangement = Arrangement.QWERTY, numberRow: Boolean = false, comma: String = ",", commaByPeriod: Boolean = false,
+        accents: String = "", languages: Boolean = false,
     ): List<List<Key>> = when (page) {
         Page.Letters -> {
             val (top, middle, bottom) = arrangement.rows
+            val columns = arrangement.columns
+            // Shift and Delete give up some width where the letters need it.
+            val side = ((columns - bottom.length) / 2f).coerceIn(1f, 1.5f)
+            val emoji = Action.Show(Page.Emoji)
             listOfNotNull(
-                numbers.takeIf { numberRow },
-                letters(top, digits = !numberRow),
-                letters(middle, digits = false),
-                listOf(Key(Action.Shift, "Shift", 1.5f)) + letters(bottom, digits = false) + delete,
+                numbers.map { it.copy(weight = columns / 10f) }.takeIf { numberRow },
+                letters(top, digits = !numberRow, first = accents),
+                letters(middle, digits = false, first = accents),
+                listOf(Key(Action.Shift, "Shift", side)) + letters(bottom, digits = false, first = accents) + delete.copy(weight = side),
                 bottomRow(
-                    Key(Action.Show(Page.Symbols), "?123", 1.5f), Key(Action.Text(comma), comma), commaByPeriod, Key(Action.Show(Page.Emoji), "Emoji"),
-                    Key(Action.Space, "Space", 4f), period = Key(Action.Text("."), ".", alternates = listOf("…", "/", "-", "_", "@", "#")),
+                    Key(Action.Show(Page.Symbols), "?123", 1.5f), Key(Action.Text(comma), comma, held = emoji.takeIf { languages }), commaByPeriod,
+                    if (languages) Key(Action.NextLanguage, "Next language", held = Action.Show(Page.Languages)) else Key(emoji, "Emoji"),
+                    Key(Action.Space, "Space", columns - 6f), period = Key(Action.Text("."), ".", alternates = listOf("…", "/", "-", "_", "@", "#")),
                 ),
             )
         }
@@ -116,7 +143,7 @@ object Layouts {
             listOf("7", "8", "9").map { text(it) } + delete.copy(weight = 1f),
             listOf(text("*", 0.5f), text("#", 0.5f), text("0"), text(".", 0.5f), text(",", 0.5f), enter.copy(weight = 1f)),
         )
-        Page.Emoji -> emptyList()
+        Page.Emoji, Page.Languages -> emptyList()
     }
 
     /** [page], then [middle] with [comma] on one side of it or the other, then [period] and Enter. */
