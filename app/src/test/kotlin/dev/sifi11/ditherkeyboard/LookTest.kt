@@ -15,6 +15,11 @@ class LookTest {
         }
     }
 
+    @Test fun knowsTheLaunchersPalettes() {
+        val names = listOf("SLATE", "GRAPHITE", "MOSS", "DUNE", "PLUM", "HARBOR", "ROSE", "COBALT", "CITRUS", "BLOSSOM", "BUBBLEGUM", "PEACH", "LILAC", "MINT", "BUTTER")
+        for (name in names) assertEquals(name, Look.of(name, "DARK", 1f)?.palette?.name)
+    }
+
     @Test fun refusesWhatItDoesntKnow() {
         assertNull(Look.read(""))
         assertNull(Look.of("NEON", "DARK", 1f))

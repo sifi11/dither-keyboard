@@ -55,6 +55,7 @@ import design.dither.theme.Dither
 import design.dither.theme.DitherPalette
 import design.dither.theme.Radius
 import design.dither.theme.ThemeMode
+import design.dither.theme.isBright
 import design.dither.theme.label
 import dev.sifi11.ditherkeyboard.BuildConfig
 import dev.sifi11.ditherkeyboard.data.Settings
@@ -110,7 +111,10 @@ fun SettingsScreen(s: Settings, link: LauncherLink, words: UserWords, learnedCou
                 if (link.linked) Toggle("Match Dither Launcher", "Changing either one changes both", s.matchLauncher) { s.matchLauncher = it }
                 else ListRow("Match Dither Launcher", supporting = "Needs a newer Dither Launcher")
             }
-            item { Chips { DitherPalette.entries.forEach { p -> DitherChip(p.label, look.palette == p, { wear(look.copy(palette = p)) }) } } }
+            for (bright in listOf(false, true)) item {
+                Text(if (bright) "BRIGHT" else "QUIET", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = colors.textTertiary, style = Dither.type.overline)
+                Chips { DitherPalette.entries.filter { it.isBright == bright }.forEach { p -> DitherChip(p.label, look.palette == p, { wear(look.copy(palette = p)) }) } }
+            }
             item { SegmentedTabs(modes.map { it.first }, modes.indexOfFirst { it.second == look.mode }.coerceAtLeast(0), { wear(look.copy(mode = modes[it].second)) }) }
             item { Toggle("Dithering", "Keys dissolve in Bayer dots", look.dither > 0f) { wear(look.copy(dither = if (it) 1f else 0f)) } }
 

@@ -299,8 +299,8 @@ class KeyboardTest {
         connect()
         // The launcher's look wins, and a change there shows up here.
         waitFor("the launcher's look") { settings.look == Look(DitherPalette.MOSS, ThemeMode.LIGHT, 1f) }
-        launcher("theme", Bundle().apply { putString("palette", "PLUM"); putString("mode", "DARK"); putFloat("dither", 0.5f) })
-        waitFor("the launcher's change") { settings.look == Look(DitherPalette.PLUM, ThemeMode.DARK, 0.5f) }
+        launcher("theme", Bundle().apply { putString("palette", "ROSE"); putString("mode", "DARK"); putFloat("dither", 0.5f) })
+        waitFor("the launcher's change") { settings.look == Look(DitherPalette.ROSE, ThemeMode.DARK, 0.5f) }
         shot("matched")
         // A change here reaches the launcher.
         set { DitherKeyboardApp.instance.link.push(Look(DitherPalette.DUNE, ThemeMode.BLACK, 1f)) }

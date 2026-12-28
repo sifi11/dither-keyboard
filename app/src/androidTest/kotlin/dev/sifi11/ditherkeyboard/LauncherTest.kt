@@ -54,6 +54,17 @@ class LauncherTest {
         assertEquals("DARK", call("state")?.getString("mode"))
     }
 
+    @Test fun sharesEveryPalette() {
+        fun change(palette: DitherPalette) = call("theme", extras = Bundle().apply { putString("palette", palette.name); putString("mode", "DARK"); putFloat("dither", 1f) })
+        assumeTrue("A launcher from before the bright palettes", change(DitherPalette.BUTTER)?.getString("palette") == "BUTTER")
+        for (palette in DitherPalette.entries) {
+            change(palette)
+            waitFor("$palette to reach the keyboard") { settings.look == Look(palette, ThemeMode.DARK, 1f) }
+            set { link.push(Look(palette, ThemeMode.LIGHT, 1f)) }
+            waitFor("$palette to reach the launcher") { call("state")?.run { getString("palette") == palette.name && getString("mode") == "LIGHT" } == true }
+        }
+    }
+
     @Test fun asksTheLauncherForUpdates() {
         set {
             link.showsUpdate = true
