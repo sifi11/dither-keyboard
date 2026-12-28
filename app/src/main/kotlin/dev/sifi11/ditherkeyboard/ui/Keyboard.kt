@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -93,9 +96,13 @@ fun Keyboard(state: KeyboardState, settings: Settings, link: LauncherLink, dicta
                 val height = settings.rowHeight.dp * if (settings.numberRow) 5 else 4
                 if (state.page == Page.Emoji) {
                     EmojiPanel(state, settings, actions, Modifier.height(height))
+                } else if (state.page == Page.Languages) {
+                    LanguagesPanel(state, actions, Modifier.height(height))
                 } else {
-                    val rows = remember(state.page, settings.arrangementValue, settings.numberRow, state.field.comma, settings.commaByPeriod) {
-                        Layouts.rows(state.page, settings.arrangementValue, settings.numberRow, state.field.comma, settings.commaByPeriod)
+                    val language = state.language
+                    val several = state.languages.size > 1
+                    val rows = remember(state.page, language, settings.arrangement(language), settings.numberRow, state.field.comma, settings.commaByPeriod, several) {
+                        Layouts.rows(state.page, settings.arrangement(language), settings.numberRow, state.field.comma, settings.commaByPeriod, language.accents, several)
                     }
                     KeyPlane(rows, height, state, settings, actions, Modifier.padding(horizontal = 3.dp))
                 }
@@ -153,7 +160,9 @@ private fun Strip(state: KeyboardState, settings: Settings, link: LauncherLink, 
             return@Row
         }
         Tool(Glyphs.Settings, "Keyboard settings", actions::openSettings)
-        if (state.offersSwitch) Tool(Glyphs.Switch, "Next keyboard", actions::switchKeyboard)
+        // With several languages the globe is for those, and has the emoji key's place.
+        if (state.offersSwitch) Tool(if (state.languages.size > 1) Glyphs.Keyboard else Glyphs.Switch, "Next keyboard", actions::switchKeyboard)
+        if (state.languages.size > 1) Tool(Glyphs.Emoji, "Emoji") { actions.press(Action.Show(Page.Emoji)) }
         Tool(Glyphs.Paste, "Paste", actions::paste)
         if (!state.field.raw && !state.field.password) {
             if (state.selecting) Tool(Glyphs.Copy, "Copy", actions::copy) else Tool(Glyphs.SelectAll, "Select all", actions::selectAll)
@@ -201,6 +210,33 @@ private fun Mic(listening: Boolean, onClick: () -> Unit) {
 @Composable
 private fun Tool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) =
     CircleIconButton(icon, label, onClick, tint = Dither.colors.textSecondary, size = CircleSize.S)
+
+/** The languages to switch to, in place of the keys. */
+@Composable
+private fun LanguagesPanel(state: KeyboardState, actions: KeyboardActions, modifier: Modifier) {
+    val colors = Dither.colors
+    val list = rememberLazyListState()
+    Column(modifier.fillMaxWidth()) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().ditherScrollEdges(list, bottom = 14.dp), list) {
+            items(state.languages) { language ->
+                val on = language == state.language
+                Row(
+                    Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 10.dp, vertical = 2.dp).clip(RoundedCornerShape(Radius.s))
+                        .background(if (on) colors.accentWash else Color.Transparent)
+                        .tappable({ actions.switchLanguage(language) }, role = Role.Button)
+                        .semantics { selected = on }
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { Text(language.ownName, style = Dither.type.body, color = if (on) colors.accent else colors.text, maxLines = 1) }
+            }
+        }
+        Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            CircleIconButton(Glyphs.Keyboard, "Letters", { actions.press(Action.Show(state.field.page)) }, size = CircleSize.S)
+            Spacer(Modifier.weight(1f))
+            PillButton("Language settings", actions::openLanguageSettings, style = PillStyle.Secondary, compact = true)
+        }
+    }
+}
 
 @Composable
 private fun EmojiPanel(state: KeyboardState, settings: Settings, actions: KeyboardActions, modifier: Modifier) {

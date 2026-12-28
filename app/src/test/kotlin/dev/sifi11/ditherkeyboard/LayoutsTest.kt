@@ -4,6 +4,7 @@ import dev.sifi11.ditherkeyboard.keys.Action
 import dev.sifi11.ditherkeyboard.keys.Arrangement
 import dev.sifi11.ditherkeyboard.keys.Emoji
 import dev.sifi11.ditherkeyboard.keys.Geometry
+import dev.sifi11.ditherkeyboard.keys.Language
 import dev.sifi11.ditherkeyboard.keys.Layouts
 import dev.sifi11.ditherkeyboard.keys.Page
 import org.junit.Assert.assertEquals
@@ -11,10 +12,53 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LayoutsTest {
-    private val pages = Page.entries - Page.Emoji
+    private val pages = Page.entries - Page.Emoji - Page.Languages
 
     @Test fun everyArrangementHasTheAlphabet() {
-        for (a in Arrangement.entries) assertEquals(a.name, ('a'..'z').toList(), a.rows.joinToString("").toList().sorted())
+        fun letters(a: Arrangement) = a.rows.joinToString("").toList().sorted()
+        val english = ('a'..'z').toList()
+        for (a in Arrangement.plain) assertEquals(a.name, english, letters(a))
+        assertEquals(english + 'ñ', letters(Arrangement.SPANISH))
+        assertEquals(english + "äöü".toList(), letters(Arrangement.GERMAN))
+        // "ё" and "ъ" are on "е" and "ь".
+        assertEquals(('а'..'я').toList() - 'ъ', letters(Arrangement.RUSSIAN))
+        val held = Layouts.rows(Page.Letters, Arrangement.RUSSIAN).flatten().associate { it.label to it.alternates }
+        assertEquals("ё", held.getValue("е").last())
+        assertEquals(listOf("ъ"), held.getValue("ь"))
+    }
+
+    @Test fun lettersFillTheWidth() {
+        for (language in Language.entries) for (a in language.layouts) for (numbers in listOf(false, true)) for (several in listOf(false, true)) {
+            val rows = Layouts.rows(Page.Letters, a, numbers, accents = language.accents, languages = several)
+            val widths = rows.map { row -> row.sumOf { it.weight.toDouble() } }
+            assertEquals("$a $widths", a.columns.toDouble(), widths.max(), 0.01)
+            assertEquals("$a $widths", a.columns.toDouble(), widths.last(), 0.01)
+            if (numbers) assertEquals("$a $widths", a.columns.toDouble(), widths.first(), 0.01)
+        }
+    }
+
+    @Test fun aLanguagesOwnAccentsComeFirst() {
+        fun held(language: Language, key: String) = Layouts.rows(Page.Letters, numberRow = true, accents = language.accents).flatten().first { it.label == key }.alternates.first()
+        assertEquals("á", held(Language.Spanish, "a"))
+        assertEquals("ä", held(Language.German, "a"))
+        assertEquals("ã", held(Language.Portuguese, "a"))
+        assertEquals("è", held(Language.Italian, "e"))
+        assertEquals("ç", held(Language.French, "c"))
+    }
+
+    @Test fun theGlobeTakesTheEmojiKeysPlace() {
+        fun bottom(several: Boolean) = Layouts.rows(Page.Letters, languages = several).last()
+        val one = bottom(false)
+        val several = bottom(true)
+        assertEquals(one.indexOfFirst { it.action == Action.Show(Page.Emoji) }, several.indexOfFirst { it.action == Action.NextLanguage })
+        assertEquals(Action.Show(Page.Emoji), several.first { it.label == "," }.held)
+        assertTrue(one.all { it.held == null })
+    }
+
+    @Test fun lettersRightAboveTheSpaceBar() {
+        assertEquals("cvbnm", Geometry.aboveSpace(Arrangement.QWERTY))
+        assertEquals("cvbnm", Geometry.aboveSpace(Arrangement.QWERTZ))
+        assertTrue("м" in Geometry.aboveSpace(Arrangement.RUSSIAN) && "я" !in Geometry.aboveSpace(Arrangement.RUSSIAN))
     }
 
     @Test fun keysStayInsideAndDoNotOverlap() {

@@ -1,8 +1,12 @@
 package dev.sifi11.ditherkeyboard
 
 import android.app.Application
+import androidx.compose.runtime.mutableStateMapOf
+import dev.sifi11.ditherkeyboard.data.LanguageData
 import dev.sifi11.ditherkeyboard.data.Learned
+import dev.sifi11.ditherkeyboard.data.Packs
 import dev.sifi11.ditherkeyboard.data.Settings
+import dev.sifi11.ditherkeyboard.keys.Language
 import dev.sifi11.ditherkeyboard.launcher.LauncherLink
 import dev.sifi11.ditherkeyboard.typing.Dictionary
 import dev.sifi11.ditherkeyboard.typing.LanguageModel
@@ -18,25 +22,49 @@ class DitherKeyboardApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     lateinit var settings: Settings private set
     lateinit var link: LauncherLink private set
-    /** What the user types, on disk. Read the first time it is wanted. */
-    val learned by lazy { Learned(File(filesDir, "learned.tsv"), scope) }
-    /** What the user has taught the keyboard, for suggestions. */
-    val words by lazy { UserWords(settings, learned.personal, learned::changed) }
+    lateinit var packs: Packs private set
 
-    /** The word list, read once off the main thread the first time it is wanted. */
-    val dictionary: Deferred<Dictionary> by lazy {
-        scope.async(Dispatchers.IO) { Dictionary.read(assets.open("words_en.txt").bufferedReader()) }
+    /** What the user types in one language: [learned] on disk, and all of what they taught the keyboard in [words]. */
+    class Taught(val learned: Learned, val words: UserWords)
+    private val taught = mutableStateMapOf<Language, Taught>()
+    private fun learnedFile(language: Language) = File(filesDir, if (language == Language.English) "learned.tsv" else "learned-${language.code}.tsv")
+
+    /** Read the first time it is wanted. Used from the main thread. */
+    private fun taught(language: Language) = taught[language] ?: run {
+        val learned = Learned(learnedFile(language), scope)
+        Taught(learned, UserWords(settings.store(language), learned.personal, learned::changed)).also { taught[language] = it }
     }
-    /** Which words follow which, read the same way. */
-    val model: Deferred<LanguageModel> by lazy {
-        scope.async(Dispatchers.IO) { LanguageModel.read(assets.open("model_en.bin")) }
+
+    /** What the user has taught the keyboard in [language], for suggestions. */
+    fun words(language: Language) = taught(language).words
+
+    /** The same for every language anything was learned in, on or not. */
+    fun everyTaught(): List<Taught> = Language.entries.filter { it in taught || learnedFile(it).exists() || settings.store(it).kept.isNotEmpty() }.map(::taught)
+
+    private class Loaded(val language: Language, val from: File?, val data: Deferred<LanguageData?>)
+    private var loaded: Loaded? = null
+
+    /** The words of [language], read off the main thread, or null without its pack. Only the last one asked for is held on to. */
+    fun data(language: Language): Deferred<LanguageData?> {
+        val from = packs.file(language)
+        loaded?.let { if (it.language == language && it.from == from) return it.data }
+        val data = scope.async(Dispatchers.IO) {
+            when {
+                from != null -> Packs.read(from)
+                language == Language.English -> LanguageData(Dictionary.read(assets.open("words_en.txt").bufferedReader()), LanguageModel.read(assets.open("model_en.bin")))
+                else -> null
+            }
+        }
+        loaded = Loaded(language, from, data)
+        return data
     }
 
     override fun onCreate() {
         super.onCreate()
         instance = this
         settings = Settings(this)
-        link = LauncherLink(this, settings, scope)
+        packs = Packs(File(filesDir, "packs"), Packs.catalog(assets.open("packs.tsv").bufferedReader().readLines()))
+        link = LauncherLink(this, settings, scope) { packs.install(it) }
         link.refresh()
     }
 

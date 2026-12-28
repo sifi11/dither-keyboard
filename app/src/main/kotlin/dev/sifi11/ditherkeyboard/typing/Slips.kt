@@ -8,22 +8,29 @@ data class Tap(val dx: Float, val dy: Float)
  * well have been for the key next to it; one in the middle hardly.
  */
 class Slips(private val centres: Map<Char, Pair<Float, Float>>) {
-    /** For each letter of [typed] and each ASCII letter, at position * 128 + letter, the cost of the swap. */
-    fun costs(typed: String, taps: List<Tap?> = emptyList()): FloatArray {
-        val out = FloatArray(typed.length * 128) { FAR }
-        typed.forEachIndexed { i, c ->
-            if (c in VOWELS) for (v in VOWELS) out[i * 128 + v.code] = VOWEL
+    /** Each key with the place of its letter without an accent, which is how words are searched. */
+    private val keys = centres.map { (c, at) -> Triple(c, Letters.slot(Dictionary.fold(c.toString()).first()), at) }.filter { it.second >= 0 }
+
+    /**
+     * For each letter of [typed] and each in [Letters], at position * SLOTS + slot, the cost of the swap.
+     * [typed] is folded; [spelled] is the same with its accents, as "ñ" has a key of its own on some layouts.
+     */
+    fun costs(typed: String, taps: List<Tap?> = emptyList(), spelled: String = typed): FloatArray {
+        val out = FloatArray(typed.length * Letters.SLOTS) { FAR }
+        typed.forEachIndexed { i, folded ->
+            for (vowels in VOWELS) if (folded in vowels) for (v in vowels) out[i * Letters.SLOTS + Letters.slot(v)] = VOWEL
+            val c = spelled.takeIf { it.length == typed.length }?.get(i)?.takeIf { it in centres } ?: folded
             val at = centres[c] ?: return@forEachIndexed
             val tap = if (taps.size == typed.length) taps[i] else null
             val x = at.first + (tap?.dx ?: 0f)
             val y = at.second + (tap?.dy ?: 0f)
             val own = square(x - at.first) + square(y - at.second)
             val near = if (tap == null) UNTOUCHED else NEAR
-            for ((other, to) in centres) {
-                if (other == c || other.code >= 128) continue
+            for ((other, slot, to) in keys) {
+                if (other == c) continue
                 // How much further away the other key's middle is.
                 val cost = (near * (square(x - to.first) + square(y - to.second) - own)).coerceAtLeast(LEAST)
-                if (cost < out[i * 128 + other.code]) out[i * 128 + other.code] = cost
+                if (cost < out[i * Letters.SLOTS + slot]) out[i * Letters.SLOTS + slot] = cost
             }
         }
         return out
@@ -41,6 +48,6 @@ class Slips(private val centres: Map<Char, Pair<Float, Float>>) {
         private const val LEAST = 0.1f
         /** Vowels are mixed up in spelling as well as by touch. */
         private const val VOWEL = 0.75f
-        private const val VOWELS = "aeiou"
+        private val VOWELS = listOf("aeiou", "аеиоуыэюя")
     }
 }

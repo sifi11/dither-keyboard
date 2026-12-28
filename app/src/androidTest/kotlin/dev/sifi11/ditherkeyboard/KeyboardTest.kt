@@ -18,6 +18,7 @@ import androidx.test.uiautomator.Until
 import design.dither.theme.DitherPalette
 import design.dither.theme.ThemeMode
 import dev.sifi11.ditherkeyboard.data.TerminalRow
+import dev.sifi11.ditherkeyboard.keys.Language
 import dev.sifi11.ditherkeyboard.launcher.Look
 import java.io.File
 import kotlin.concurrent.thread
@@ -25,6 +26,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -59,7 +61,9 @@ class KeyboardTest {
         device.executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
         device.executeShellCommand("ime enable $ime")
         device.executeShellCommand("ime set $ime")
-        set { settings.mode = "DARK"; settings.palette = "SLATE"; settings.terminalRow = TerminalRow.Auto.name; settings.numberRow = false; settings.commaByPeriod = false; settings.roundKeys = false; settings.dictation = false; settings.added = ""; settings.autocorrect = true; settings.predictions = true; settings.learns = true; settings.swipe = true; DitherKeyboardApp.instance.words.clearLearned() }
+        set { settings.mode = "DARK"; settings.palette = "SLATE"; settings.terminalRow = TerminalRow.Auto.name; settings.numberRow = false; settings.commaByPeriod = false; settings.roundKeys = false; settings.dictation = false; settings.added = ""; settings.autocorrect = true; settings.predictions = true; settings.learns = true; settings.swipe = true; Language.entries.forEach { settings.turn(it, it == Language.English) }; settings.use(Language.English); settings.arrange(Language.Russian, Language.Russian.layouts.first())
+            DitherKeyboardApp.instance.run { everyTaught().forEach { it.words.clearLearned() }; packs.remove(Language.Russian) }
+        }
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         field().click()
         key("Space")
@@ -168,7 +172,7 @@ class KeyboardTest {
     @Test fun addsWordsToTheDictionary() {
         device.pressBack()
         assertTrue("the keyboard is still there", gone(By.desc("Space")))
-        scrollTo(By.desc("Word to add"))
+        tapText("Your words")
         look(By.desc("Word to add"))!!.click()
         key("Space")
         type("zorblat")
@@ -177,9 +181,9 @@ class KeyboardTest {
         assertEquals("zorblat", settings.added)
         device.pressBack()
         assertTrue("the keyboard is still there", gone(By.desc("Space")))
-        scrollTo(By.desc("Remove zorblat"))
+        assertNotNull("the word isn't listed", look(By.desc("Remove zorblat")))
         shot("dictionary")
-        scrollTo(By.desc("Try the keyboard"), down = false)
+        device.pressBack()
         look(By.desc("Try the keyboard"))!!.click()
         key("Space")
         type("zorb")
@@ -279,6 +283,81 @@ class KeyboardTest {
         assertTrue(field().text, field().text.trimEnd().endsWith("a", ignoreCase = true))
     }
 
+    @Test fun typesInTwoLanguages() {
+        // One language: emoji have their key, and there is no globe.
+        key("Emoji")
+        assertTrue(device.findObject(By.desc("Next language")) == null)
+        set { settings.turn(Language.Russian, true) }
+        reopen()
+        type("hi")
+        tap("Space")
+        tap("Next language")
+        // A layout works without its pack.
+        type("мир")
+        shot("russian")
+        expect("Hi мир")
+        tap("Space")
+        // Holding the globe lists the languages.
+        hold("Next language")
+        assertNotNull("no list of languages", look(By.text("Русский")))
+        shot("languages")
+        tapText("English")
+        type("yes")
+        expect("Hi мир yes")
+        // Holding the comma brings the emoji, whose key the globe took.
+        hold(",")
+        assertNotNull("no emoji", look(By.desc("Smileys")))
+        tap("Letters")
+        assertEquals(Language.English, settings.language)
+        // Each language learns its own words.
+        val app = DitherKeyboardApp.instance
+        var known = false
+        set { known = app.words(Language.English).personal.count("мир") > 0 }
+        assertTrue("English learned a Russian word", !known)
+    }
+
+    /** With a pack, if tools/build-packs.py has made one to push here before the test. */
+    @Test fun suggestsInRussian() {
+        val pack = File("/data/local/tmp/ru.ditherpack")
+        assumeTrue("No pack to test with", device.executeShellCommand("ls $pack").trim() == pack.path)
+        val copy = File(app.cacheDir, "ru.ditherpack")
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand("cat $pack")).use { from -> copy.outputStream().use(from::copyTo) }
+        assertEquals("the pack was refused", Language.Russian, copy.inputStream().use(DitherKeyboardApp.instance.packs::install))
+        set { settings.turn(Language.Russian, true); settings.use(Language.Russian) }
+        reopen()
+        type("еще")
+        assertNotNull("no suggestion", look(By.text("Ещё")))
+        shot("russian-suggestions")
+        tap("Space")
+        expect("Ещё ")
+        swipe("привет")
+        expect("Ещё привет")
+    }
+
+    @Test fun settingsAreInCategories() {
+        device.pressBack()
+        assertTrue("the keyboard is still there", gone(By.desc("Space")))
+        for (page in listOf("Look", "Keys", "Typing", "Your words", "About")) {
+            tapText(page)
+            assertTrue("$page didn't open", gone(By.desc("Try the keyboard")))
+            shot("settings-${page.lowercase().replace(' ', '-')}")
+            device.pressBack()
+            assertNotNull("$page didn't go back", look(By.desc("Try the keyboard")))
+        }
+        tapText("Languages")
+        assertNotNull(look(By.text("More languages")))
+        shot("settings-languages")
+        tapText("Russian")
+        assertNotNull("no way to get the pack", look(By.text("Choose the file")))
+        tapText("Type in Russian")
+        waitFor("Russian to be on") { Language.Russian in settings.languages }
+        shot("settings-russian")
+        device.pressBack()
+        assertNotNull("back skipped the languages", look(By.desc("Move Russian up")))
+        tap("Move Russian up")
+        waitFor("Russian to be first") { settings.languages.first() == Language.Russian }
+    }
+
     @Test fun pictures() {
         type("hello")
         shot("dark")
@@ -353,26 +432,20 @@ class KeyboardTest {
         }
     }
 
+    /** Brings the keyboard up afresh, as it reads its languages when it opens. */
+    private fun reopen() {
+        device.pressBack()
+        assertTrue("the keyboard is still there", gone(By.desc("Space")))
+        field().click()
+        key("Space")
+    }
+
     /** Moves the cursor [by] letters, with the arrows in the terminal row. */
     private fun cursorLeft(by: Int) {
         set { settings.terminalRow = TerminalRow.Always.name }
         repeat(by) { tap("Left") }
         set { settings.terminalRow = TerminalRow.Never.name }
         assertTrue("the terminal row is still there", gone(By.desc("Left")))
-    }
-
-    /** Scrolls the settings until [what] is well on screen. */
-    private fun scrollTo(what: BySelector, down: Boolean = true) {
-        val x = device.displayWidth / 2
-        val (from, to) = if (down) 0.7 to 0.4 else 0.4 to 0.7
-        repeat(25) {
-            instrumentation.uiAutomation.clearCache()
-            val at = device.findObject(what)?.visibleCenter
-            if (at != null && at.y < device.displayHeight * 0.85) return
-            device.swipe(x, (device.displayHeight * from).toInt(), x, (device.displayHeight * to).toInt(), 20)
-            device.waitForIdle()
-        }
-        throw AssertionError("$what never scrolled into view")
     }
 
     private fun tapText(text: String) {

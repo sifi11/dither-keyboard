@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import design.dither.theme.DitherPalette
 import design.dither.theme.ThemeMode
+import dev.sifi11.ditherkeyboard.keys.Language
 import dev.sifi11.ditherkeyboard.launcher.Look
 import dev.sifi11.ditherkeyboard.launcher.Update
 import org.junit.After
@@ -76,6 +77,20 @@ class LauncherTest {
         waitFor("an answer from GitHub") { link.update?.state in setOf(Update.State.Current, Update.State.Available, Update.State.Failed) }
         android.util.Log.i("DitherLink", "Update check: ${link.update}")
     }
+
+    @Test fun asksTheLauncherForLanguages() {
+        assumeTrue("A launcher from before it could fetch languages", call("language") != null)
+        waitFor("the keyboard to know the launcher can") { link.fetches }
+        set { link.fetch(Language.Russian) }
+        // It comes in, or GitHub refuses it, which has to reach the keyboard too.
+        waitFor("the pack or a reason") { app().packs.file(Language.Russian) != null || link.fetching[Language.Russian]?.problem != null }
+        android.util.Log.i("DitherLink", "Pack: ${app().packs.file(Language.Russian)}, ${link.fetching[Language.Russian]}")
+        // Only a release of languages can be asked for.
+        val refused = call("language", "es", Bundle().apply { putString("action", "download"); putString("release", "v0.11.0") })
+        assertEquals("idle", refused?.getString("state"))
+    }
+
+    private fun app() = DitherKeyboardApp.instance
 
     @Test fun onlyTheChosenKeyboardReachesTasks() {
         val ime = "${app.packageName}/dev.sifi11.ditherkeyboard.ime.DitherKeyboardService"

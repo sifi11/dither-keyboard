@@ -49,15 +49,24 @@ object Geometry {
     }
 
     /** Swipes start on these. */
-    fun isLetter(key: Key) = (key.action as? Action.Text)?.text?.singleOrNull()?.let { it in 'a'..'z' } == true
+    fun isLetter(key: Key) = key.letter
 
     /** Where the middle of each letter is, counted in keys across and rows down. */
     fun centres(arrangement: Arrangement): Map<Char, Pair<Float, Float>> {
         val at = HashMap<Char, Pair<Float, Float>>()
         arrangement.rows.forEachIndexed { y, row ->
-            val inset = (10 - row.length) / 2f
+            val inset = (arrangement.columns - row.length) / 2f
             row.forEachIndexed { x, c -> at[c] = (x + inset) to y.toFloat() }
         }
+        // It has no key of its own, and is on the one it looks like.
+        at['ь']?.let { at['ъ'] = it }
         return at
+    }
+
+    /** The letters right above the space bar, which are hit instead of it. */
+    fun aboveSpace(arrangement: Arrangement): String {
+        val row = arrangement.rows.last()
+        val inset = (arrangement.columns - row.length) / 2f
+        return row.filterIndexed { x, _ -> x + inset > 3f && x + inset < arrangement.columns - 2f }
     }
 }

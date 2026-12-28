@@ -71,6 +71,13 @@ class TypistTest {
         assertEquals("the dog's (yes", field.shown)
     }
 
+    @Test fun aSwipeGoesOnFromAnElidedWord() {
+        typist.elides = { it == "l'" }
+        keys("l'")
+        typist.swipe("arbre")
+        assertEquals("l'arbre", field.shown)
+    }
+
     @Test fun backspaceTakesASwipeBackWhole() {
         typist.swipe("hello")
         typist.swipe("world")

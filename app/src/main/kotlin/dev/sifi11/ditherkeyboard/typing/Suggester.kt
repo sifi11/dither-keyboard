@@ -17,6 +17,10 @@ class Suggester(
     private val words: UserWords = UserWords(),
     private val weights: Weights = Weights(),
     private val swiper: Swiper? = null,
+    /** The letters hit when the space bar was meant. */
+    private val aboveSpace: String = "cvbnm",
+    /** What can come before an apostrophe and leave a word of its own after it ("l'arbre"), folded. */
+    private val elisions: Set<String> = emptySet(),
 ) {
     /** Balances the evidence, in natural logarithms of probability. Tuned on simulated typing of text the model was not built from. */
     data class Weights(
@@ -31,6 +35,8 @@ class Suggester(
         /** How much a word counts for less when it isn't finished, or is two words run together. */
         val unfinished: Float = 1f,
         val split: Float = 5f,
+        /** How much a word counts for less for each accent typed that it doesn't have. */
+        val accent: Float = 2f,
         /** How much one unit of [Swiper.Match.cost] counts against a word. */
         val swipe: Float = 60f,
     )
@@ -56,8 +62,20 @@ class Suggester(
     }
 
     /** The word to replace [typed] with, or null to leave it. */
-    fun correction(typed: String, context: Context = Context(), taps: List<Tap?> = emptyList()): String? =
-        if (typed.isEmpty()) null else answer(typed, context, taps).fix
+    fun correction(typed: String, context: Context = Context(), taps: List<Tap?> = emptyList()): String? {
+        if (typed.isEmpty()) return null
+        val start = elided(typed)
+        if (start == 0) return answer(typed, context, taps).fix
+        return answer(typed.drop(start), context.then(typed.take(start - 1)), taps.drop(start)).fix?.let { typed.take(start) + it }
+    }
+
+    /** How much of [typed] is an elided word and its apostrophe, if it goes on after that and isn't a word as a whole. */
+    private fun elided(typed: String): Int {
+        val at = typed.indexOfFirst { it == '\'' || it == '’' }
+        if (at < 1 || at == typed.lastIndex || Dictionary.fold(typed.take(at)) !in elisions) return 0
+        val known = dictionary.exact(typed).isNotEmpty() || Dictionary.fold(typed).let { it in words.lists.kept || form(it) != null }
+        return if (known) 0 else at + 1
+    }
 
     /** Whether [word] is one, to everyone or to the user. */
     fun knows(word: String): Boolean {
@@ -68,6 +86,8 @@ class Suggester(
     /** What to show while [typed] is being typed. */
     fun suggest(typed: String, context: Context = Context(), taps: List<Tap?> = emptyList()): List<Suggestion> {
         if (typed.isEmpty()) return emptyList()
+        val start = elided(typed)
+        if (start > 0) return suggest(typed.drop(start), context.then(typed.take(start - 1)), taps.drop(start)).map { it.copy(text = typed.take(start) + it.text) }
         val answer = answer(typed, context, taps)
         val out = LinkedHashMap<String, Suggestion>()
         out[typed] = Suggestion(typed)
@@ -161,7 +181,12 @@ class Suggester(
             val old = found[word]
             if (old == null || s > old.score) found[word] = Scored(word, cost, whole, s)
         }
-        for (m in dictionary.search(typed, slips, taps, SEARCHED)) offer(m.word, m.cost, m.whole, ln(before.chance(m.index)))
+        // An accent takes a deliberate touch, so a word without it is less likely meant.
+        val accents = typed.lowercase().filter { Dictionary.fold(it.toString()) != it.toString() }
+        for (m in dictionary.search(typed, slips, taps, SEARCHED)) {
+            val lost = if (accents.isEmpty()) 0 else m.word.lowercase().let { word -> accents.count { it !in word } }
+            offer(m.word, m.cost, m.whole, ln(before.chance(m.index)) - weights.accent * lost)
+        }
         // Words that fit here but aren't common enough to have come up.
         model?.followers(before.first, before.second) { i ->
             if (dictionary.folded(i).startsWith(folded)) offer(dictionary.word(i), 0f, dictionary.folded(i).length == folded.length, ln(before.chance(i)))
@@ -177,7 +202,7 @@ class Suggester(
         if (typed.length !in 4..Dictionary.MAX_LENGTH) return
         for (at in 1 until typed.length) {
             for (skip in 0..1) {
-                if (skip == 1 && (typed[at] !in ABOVE_SPACE || at + 1 == typed.length)) continue
+                if (skip == 1 && (typed[at] !in aboveSpace || at + 1 == typed.length)) continue
                 val left = part(typed.substring(0, at))
                 val right = part(typed.substring(at + skip))
                 if (left < 0 || right < 0) continue
@@ -188,7 +213,6 @@ class Suggester(
     }
 
     private fun part(word: String): Int {
-        if (word.length == 1 && word != "a" && word != "i") return -1
         val i = dictionary.index(word)
         return if (i >= 0 && dictionary.frequency(i) >= COMMON) i else -1
     }
@@ -212,7 +236,7 @@ class Suggester(
             }
             // Otherwise it stays, unless it is only ever written with a capital or an accent ("i", "monday").
             if (known.any { it.equals(typed, ignoreCase = true) && (it == it.lowercase() || typed != typed.lowercase()) }) return null
-            return cased(typed, known.first()).takeIf { it != typed }
+            return cased(typed, known.maxBy { before.chance(dictionary.index(it)) }).takeIf { it != typed }
         }
         val folded = Dictionary.fold(typed)
         form(folded)?.let { return cased(typed, it).takeIf { form -> form != typed && typed == typed.lowercase() } }
@@ -244,7 +268,6 @@ class Suggester(
         /** How likely an added word is before it has been used: about as likely as one used twice. */
         private const val ADDED = 5e-4f
         private const val LEAST = 1e-9f
-        private const val ABOVE_SPACE = "cvbnm"
 
         /** [word] capitalised the way [typed] is. */
         fun cased(typed: String, word: String): String = when {

@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.sifi11.ditherkeyboard.keys.Action
+import dev.sifi11.ditherkeyboard.keys.Language
 import dev.sifi11.ditherkeyboard.keys.Page
 import dev.sifi11.ditherkeyboard.typing.Point
 import dev.sifi11.ditherkeyboard.typing.Suggestion
@@ -32,6 +33,9 @@ data class Field(
     /** Dither Launcher's terminal and Linux screens have their own Esc/Ctrl/Alt rows. */
     val launcher: Boolean = false,
 ) {
+    /** Passwords, addresses and commands are nearly always in Latin letters. */
+    val latin get() = password || raw || comma != ","
+
     companion object {
         /** The Google app. Its search box can ask for no suggestions, but what goes in it is words. */
         private const val GOOGLE = "com.google.android.googlequicksearchbox"
@@ -83,6 +87,10 @@ data class Field(
 
 /** Everything the keyboard draws from. */
 class KeyboardState {
+    /** The language being typed, which in a [Field.latin] field may not be the user's current one. */
+    var language by mutableStateOf(Language.English)
+    /** Those the globe goes through. */
+    var languages by mutableStateOf(listOf(Language.English))
     var field by mutableStateOf(Field())
     var page by mutableStateOf(Page.Letters)
     var shift by mutableStateOf(Shift.Off)
@@ -124,5 +132,7 @@ interface KeyboardActions {
     fun dictate()
     fun hide()
     fun switchKeyboard()
+    fun switchLanguage(to: Language)
     fun openSettings()
+    fun openLanguageSettings()
 }

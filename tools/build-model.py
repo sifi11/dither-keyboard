@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Builds app/src/main/assets/model_en.bin, which says how likely each word is after the ones before it.
+"""Builds a language's model, which says how likely each word is after the ones before it:
+app/src/main/assets/model_en.bin for English, and build/languages/<language>/model.bin for the rest.
 
-    tools/build-model.py [eng_sentences.tsv.bz2]
+    tools/build-model.py [language] [sentences.tsv.bz2]
 
-Counts one, two and three words in a row in Tatoeba's English sentences (CC BY 2.0 France), and
-smooths them by absolute discounting. Only counts are kept; no sentence can be read back out. Run it
-after build-words.py: words are numbered by their line in words_en.txt. typing/LanguageModel.kt reads
+Counts one, two and three words in a row in Tatoeba's sentences (CC BY 2.0 France), and smooths them
+by absolute discounting. Only counts are kept; no sentence can be read back out. Run it after
+build-words.py: words are numbered by their line in its word list. typing/LanguageModel.kt reads
 the result, big-endian:
 
     int magic, words, pairs, contexts, triples
@@ -18,21 +19,18 @@ the result, big-endian:
 
 Every probability p is stored as -ln(p) * 14, so 0 is certain.
 """
-import array, bz2, collections, math, pathlib, re, struct, sys, tempfile, unicodedata, urllib.request
+import array, collections, math, re, struct, sys
 
-URL = "https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences.tsv.bz2"
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-WORDS = ROOT / "app/src/main/assets/words_en.txt"
-OUT = ROOT / "app/src/main/assets/model_en.bin"
+from languages import fold, model_file, sentences, words_file
+
+language = sys.argv[1] if len(sys.argv) > 1 else "en"
+WORDS = words_file(language)
+OUT = model_file(language)
 MAGIC = 0x444B4C31
 SCALE = 14
 UNKNOWN = 65535
 PAIRS_FROM, TRIPLES_FROM = 2, 4
 TOKEN = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)*|\d+|[.!?]+")
-
-
-def fold(word):
-    return "".join(c for c in unicodedata.normalize("NFD", word.lower()) if not unicodedata.combining(c))
 
 
 def quantise(p):
@@ -60,16 +58,12 @@ def number(token, first):
     return common.get(fold(token), UNKNOWN)
 
 
-source = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else pathlib.Path(tempfile.gettempdir()) / "eng_sentences.tsv.bz2"
-if not source.exists():
-    urllib.request.urlretrieve(URL, source)
-
 # Every sentence as START, words..., in one long array.
 known = {True: {}, False: {}}
 text = array.array("H")
-for line in bz2.open(source, "rt", encoding="utf-8"):
+for sentence in sentences(language, sys.argv[2] if len(sys.argv) > 2 else None):
     first = True
-    for token in TOKEN.findall(line.rstrip("\n").split("\t", 2)[2].replace("’", "'")):
+    for token in TOKEN.findall(sentence):
         if token[0] in ".!?":
             first = True
             continue
