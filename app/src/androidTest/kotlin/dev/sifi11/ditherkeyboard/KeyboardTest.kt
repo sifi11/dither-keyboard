@@ -2,6 +2,7 @@ package dev.sifi11.ditherkeyboard
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Point
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
@@ -12,6 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -100,12 +102,8 @@ class KeyboardTest {
         set { settings.swipe = false }
         device.pressBack()
         field().click()
-        // Quickly, or the first key counts as held.
-        swipe("wr", steps = 15)
-        // A key holds on until the finger is well past it, so which of the two it is depends on the last move.
-        val end = System.currentTimeMillis() + WAIT
-        while (field().text == "The hello " && System.currentTimeMillis() < end) Thread.sleep(50)
-        assertTrue(field().text, field().text in listOf("The hello e", "The hello r"))
+        slide("w", "r")
+        expect("The hello r")
     }
 
     @Test fun predictsAndLearns() {
@@ -217,10 +215,10 @@ class KeyboardTest {
     }
 
     @Test fun commaMovesNextToThePeriod() {
-        assertTrue(key(",").visibleCenter.x < key("Space").visibleCenter.x)
+        assertTrue(center(",").x < center("Space").x)
         set { settings.commaByPeriod = true }
         val end = System.currentTimeMillis() + WAIT
-        while (key(",").visibleCenter.x < key("Space").visibleCenter.x) {
+        while (center(",").x < center("Space").x) {
             assertTrue("the comma never moved", System.currentTimeMillis() < end)
             Thread.sleep(50)
         }
@@ -233,12 +231,12 @@ class KeyboardTest {
     @Test fun keysStayRoundUnderTheFinger() {
         // Just inside the corner of a key: bare at rest, and filled once the key squares off.
         val square = corner("Symbols", "square")
-        assertTrue("the key didn't square off", square.first != square.second)
+        assertTrue("the key didn't square off", square.first.corner != square.second.corner)
         set { settings.roundKeys = true }
         device.waitForIdle()
         // The first press turned the page, so the key in its place is a new one, with nothing left to dissolve.
-        val round = corner("Letters", "round")
-        assertEquals("the key changed shape", round.first, round.second)
+        val round = corner("Letters", "round", square.first)
+        assertEquals("the key changed shape", round.first.corner, round.second.corner)
     }
 
     @Test fun ctrlWorksInTheTerminalRow() {
@@ -471,6 +469,18 @@ class KeyboardTest {
     }
     private fun key(desc: String) = find(desc)
 
+    /** The middle of the key called [desc]. Looks again if it is drawn anew between being found and being measured. */
+    private fun center(desc: String): Point {
+        val end = System.currentTimeMillis() + WAIT
+        while (true) {
+            try {
+                return key(desc).visibleCenter
+            } catch (e: StaleObjectException) {
+                if (System.currentTimeMillis() > end) throw e
+            }
+        }
+    }
+
     /** Waits for [what] to leave the screen, reading it afresh each time. */
     private fun gone(what: BySelector): Boolean {
         val end = System.currentTimeMillis() + WAIT
@@ -483,25 +493,33 @@ class KeyboardTest {
     }
 
     private fun tap(desc: String) {
-        val at = key(desc).visibleCenter
+        val at = center(desc)
         device.click(at.x, at.y)
         device.waitForIdle()
     }
 
+    /** The colours of a key's cap: just inside its [corner], and on its [face], clear of the letter. */
+    private data class Cap(val corner: Int, val face: Int)
+
     /**
-     * The colour just inside the corner of [desc]'s cap, at rest and with a finger on it. It has to be a wide key at the
-     * left edge: Compose reports narrow ones at the size of a touch target, not where they are drawn.
+     * How [desc]'s cap looks at rest and with a finger on it. It has to be a wide key at the left edge: Compose reports
+     * narrow ones at the size of a touch target, not where they are drawn. Screen readers hear about a key a moment
+     * before it is drawn, so pass how it should look at [rest], if known, to wait for that.
      */
-    private fun corner(desc: String, shot: String): Pair<Int, Int> {
+    private fun corner(desc: String, shot: String, rest: Cap? = null): Pair<Cap, Cap> {
         val key = key(desc).visibleBounds
         val dp = app.resources.displayMetrics.density
         fun colour(x: Float, y: Float) = pixels(Rect(x.toInt(), y.toInt(), x.toInt() + 1, y.toInt() + 1)).single()
-        // The cap starts 2.5 by 3.5 dp into the cell. This is outside its corner when round, inside when square.
-        fun corner() = colour(key.left + 4.5f * dp, key.top + 5.5f * dp)
-        // Clear of the letter, so it only changes when the key lights up.
-        fun face() = colour(key.exactCenterX(), key.top + 8f * dp)
-        val rest = corner()
-        val dark = face()
+        // The cap starts 2.5 by 3.5 dp into the cell. The first is outside its corner when round, inside when square;
+        // the second only changes when the key lights up.
+        fun cap() = Cap(colour(key.left + 4.5f * dp, key.top + 5.5f * dp), colour(key.exactCenterX(), key.top + 8f * dp))
+        val drawn = System.currentTimeMillis() + WAIT
+        var before = cap()
+        while (rest != null && before != rest) {
+            assertTrue("$desc was never drawn at rest", System.currentTimeMillis() < drawn)
+            Thread.sleep(50)
+            before = cap()
+        }
         val since = SystemClock.uptimeMillis()
         fun touch(action: Int) {
             val event = MotionEvent.obtain(since, SystemClock.uptimeMillis(), action, key.exactCenterX(), key.exactCenterY(), 0)
@@ -512,19 +530,19 @@ class KeyboardTest {
         touch(MotionEvent.ACTION_DOWN)
         try {
             val end = System.currentTimeMillis() + WAIT
-            while (face() == dark) {
+            while (cap().face == before.face) {
                 assertTrue("$desc never lit up", System.currentTimeMillis() < end)
                 Thread.sleep(50)
             }
             shot(shot)
-            return rest to corner()
+            return before to cap()
         } finally {
             touch(MotionEvent.ACTION_UP)
         }
     }
 
     private fun hold(desc: String) {
-        val at = key(desc).visibleCenter
+        val at = center(desc)
         device.swipe(at.x, at.y, at.x, at.y, 150)
         device.waitForIdle()
     }
@@ -537,8 +555,25 @@ class KeyboardTest {
         device.waitForIdle()
     }
 
+    /**
+     * Slides from one key straight to another. The touches are sent together, without waiting for each to be handled:
+     * on a slow emulator the first key would otherwise count as held.
+     */
+    private fun slide(from: String, to: String) {
+        val start = center(from)
+        val end = center(to)
+        val since = SystemClock.uptimeMillis()
+        for ((action, at) in listOf(MotionEvent.ACTION_DOWN to start, MotionEvent.ACTION_MOVE to end, MotionEvent.ACTION_UP to end)) {
+            val event = MotionEvent.obtain(since, SystemClock.uptimeMillis(), action, at.x.toFloat(), at.y.toFloat(), 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            instrumentation.uiAutomation.injectInputEvent(event, false)
+            event.recycle()
+        }
+        device.waitForIdle()
+    }
+
     /** Slides a finger over the letters of [word], taking a picture on the way if [shot] names one. */
-    private fun swipe(word: String, shot: String? = null, steps: Int = 40) {
+    private fun swipe(word: String, shot: String? = null) {
         val stops = word.map { c ->
             (look(By.desc(java.util.regex.Pattern.compile("[$c${c.uppercase()}]"))) ?: throw AssertionError("no key for $c")).visibleCenter
         }
@@ -547,7 +582,7 @@ class KeyboardTest {
             Thread.sleep(500)
             device.takeScreenshot(File(dir, "$shot.png"))
         } else null
-        device.swipe(stops.toTypedArray(), steps)
+        device.swipe(stops.toTypedArray(), 40)
         camera?.join()
         device.waitForIdle()
     }
