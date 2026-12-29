@@ -16,7 +16,7 @@ class Suggester(
     private val model: LanguageModel? = null,
     private val words: UserWords = UserWords(),
     private val weights: Weights = Weights(),
-    private val swiper: Swiper? = null,
+    val swiper: Swiper? = null,
     /** The letters hit when the space bar was meant. */
     private val aboveSpace: String = "cvbnm",
     /** What can come before an apostrophe and leave a word of its own after it ("l'arbre"), folded. */
@@ -39,10 +39,18 @@ class Suggester(
         val accent: Float = 2f,
         /** How much one unit of [Swiper.Match.cost] counts against a word. */
         val swipe: Float = 60f,
+        /** How much it counts for a swiped word that the rest of the sentence makes it likelier. Some of that is in the words right before it already. */
+        val together: Float = 0.5f,
+        /** The most the rest of the sentence can count for a swiped word. */
+        val sentence: Float = 3f,
+        /** A swipe this near a word's shape is a clear one for it, and a word this much further off doesn't go before it, whatever the sentence. */
+        val clear: Float = 0.015f,
+        val apart: Float = 0.1f,
     )
 
     private val personal = words.personal
 
+    private class Swiped(val word: String, val cost: Float, val alone: Float, val score: Float)
     private class Scored(val word: String, val cost: Float, val whole: Boolean, val score: Float)
 
     /** What was last looked up, so the space bar doesn't repeat the search the strip just did. */
@@ -99,18 +107,31 @@ class Suggester(
         return out.values.toList()
     }
 
-    /** The words a swipe along [path] could have been, likeliest first. */
-    fun swipe(path: List<Point>, context: Context = Context()): List<String> {
+    /** The words a swipe along [path] could have been, likeliest first. [sentence] is the sentence so far, and [hold] the keys it was made on. */
+    fun swipe(path: List<Point>, context: Context = Context(), sentence: List<String> = emptyList(), hold: Hold? = null): List<String> {
         val swiper = swiper ?: return emptyList()
         val before = Before(context)
-        val scores = HashMap<String, Float>()
-        fun offer(word: String, score: Float) {
-            if (score > (scores[word] ?: Float.NEGATIVE_INFINITY)) scores[word] = score
+        val habits = hold?.let(words::habits) ?: Habits.Known.NONE
+        val said = if (model == null) IntArray(0) else sentence.mapIndexed { i, word -> dictionary.index(word, spelling = i > 0) }.filter { it >= 0 }.distinct().toIntArray()
+        fun fits(i: Int): Float {
+            var sum = 0f
+            for (word in said) sum += model?.together(word, i) ?: 0f
+            return (sum * weights.together).coerceAtMost(weights.sentence)
         }
-        for (m in swiper.match(dictionary, path, SWIPED)) offer(dictionary.word(m.index), ln(before.chance(m.index)) - weights.swipe * m.cost)
+        val found = HashMap<String, Swiped>()
+        fun offer(word: String, cost: Float, alone: Float, fit: Float) {
+            val score = fit - weights.swipe * cost
+            if (score > (found[word]?.score ?: Float.NEGATIVE_INFINITY)) found[word] = Swiped(word, cost, alone, score)
+        }
+        for (m in swiper.match(dictionary, path, SWIPED, habits)) offer(dictionary.word(m.index), m.cost, before.alone(m.index), ln(before.chance(m.index)) + fits(m.index))
         val own = own()
-        for (m in swiper.match(own, path, SHOWN)) offer(own.word(m.index), ln(before.chance(own.folded(m.index))) - weights.swipe * m.cost)
-        return scores.entries.sortedByDescending { it.value }.take(SHOWN).map { it.key }
+        // The user's own words are common enough for them.
+        for (m in swiper.match(own, path, SHOWN, habits)) offer(own.word(m.index), m.cost, 1f, ln(before.chance(own.folded(m.index))))
+        val ranked = found.values.sortedByDescending { it.score }
+        val clear = ranked.firstOrNull { it.cost <= weights.clear && it.alone >= USUAL }
+        val behind = if (clear == null) emptyList() else ranked.takeWhile { it !== clear }.filter { it.cost > clear.cost + weights.apart }
+        val order = if (behind.isEmpty()) ranked else ranked.takeWhile { it !== clear } - behind.toSet() + clear!! + behind + ranked.dropWhile { it !== clear }.drop(1)
+        return order.take(SHOWN).map { it.word }
     }
 
     /** The words most likely to come next. */
@@ -140,8 +161,13 @@ class Suggester(
         val first = number(context.first, starts = false)
         val second = number(context.second, starts = context.first == Context.START)
 
+        private fun everyone(i: Int) = model?.alone(i) ?: (dictionary.frequency(i) / 255f).let { it * it * it * it * 0.02f }
+
+        /** How common a word is for the user, wherever it comes. */
+        fun alone(i: Int) = personal.alone(dictionary.folded(i), everyone(i)).coerceAtLeast(LEAST)
+
         fun chance(i: Int): Float {
-            val everyone = model?.alone(i) ?: (dictionary.frequency(i) / 255f).let { it * it * it * it * 0.02f }
+            val everyone = everyone(i)
             val folded = dictionary.folded(i)
             val extra = personal.alone(folded, everyone) - everyone
             val p = model?.chance(first, second, i, extra) ?: (everyone + extra)
@@ -268,6 +294,8 @@ class Suggester(
         /** How likely an added word is before it has been used: about as likely as one used twice. */
         private const val ADDED = 5e-4f
         private const val LEAST = 1e-9f
+        /** How common a word must be for a clear swipe to settle it. Rarer ones are hardly ever meant. */
+        private const val USUAL = 2e-6f
 
         /** [word] capitalised the way [typed] is. */
         fun cased(typed: String, word: String): String = when {

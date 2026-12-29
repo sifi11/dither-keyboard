@@ -16,8 +16,12 @@ the result, big-endian:
     short[pairs], byte[pairs]        followers in order, and how unlikely each is
     int[contexts], byte[contexts], int[contexts + 1]   the same for two words, as first * 65536 + second
     short[triples], byte[triples]
+    int together
+    short[words]                     how many words after this one in the list it goes together with
+    short[together], byte[together]  those in order, and how much likelier one makes the other in its sentence
 
-Every probability p is stored as -ln(p) * 14, so 0 is certain.
+Every probability p is stored as -ln(p) * 14, so 0 is certain. How much likelier words make each other
+is stored as ln(times) * 28. Older packs end at the triples.
 """
 import array, collections, math, re, struct, sys
 
@@ -30,6 +34,11 @@ MAGIC = 0x444B4C31
 SCALE = 14
 UNKNOWN = 65535
 PAIRS_FROM, TRIPLES_FROM = 2, 4
+# Words that go together: how many pairs to keep, how far apart they may be, and how many times one is
+# taken to have come up by chance, so that rare words don't seem to belong together after a sentence or two.
+# Twice as many pairs guess hardly any more swipes right.
+TOGETHER, APART, CHANCE = 100_000, 16, 3
+TOGETHER_SCALE = 28
 TOKEN = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)*|\d+|[.!?]+")
 
 
@@ -166,6 +175,43 @@ for context in contexts:
         chance3.append(quantise(nexts[w]))
     starts3.append(len(follow3))
 
+# Which words come up in the same sentence, wherever they are in it.
+together, sharing = collections.Counter(), collections.Counter()
+long = 0
+
+
+def share(sentence):
+    """Counts the words of one sentence, if it has more than the pairs and triples cover."""
+    global long
+    if len(sentence) < 4:
+        return
+    long += 1
+    # Tatoeba's favorite names say nothing about what the user writes.
+    here = [w for w in dict.fromkeys(sentence) if w != UNKNOWN and rated[w] and weight[w] > 0.5]
+    sharing.update(here)
+    for i, w in enumerate(here):
+        together.update([w << 16 | o if w < o else o << 16 | w for o in here[i + 1:i + APART]])
+
+
+sentence = []
+for w in text:
+    if w == START:
+        share(sentence)
+        sentence = []
+    else:
+        sentence.append(w)
+share(sentence)
+# Only words near enough count, so there are fewer pairs than there would be of all in a sentence.
+reach = sum(together.values()) / (sum(sharing.values()) ** 2 / long / 2)
+bonds = []
+for key, n in together.items():
+    if n >= 2:
+        likelier = math.log((n + CHANCE) / (sharing[key >> 16] * sharing[key & 65535] / long * reach + CHANCE))
+        if likelier > 0:
+            bonds.append((n * likelier, key, likelier))
+bonds = sorted((key, likelier) for _, key, likelier in sorted(bonds, reverse=True)[:TOGETHER])
+partners = collections.Counter(key >> 16 for key, _ in bonds)
+
 
 def big(kind, values):
     return struct.pack(f">{len(values)}{kind}", *values)
@@ -177,5 +223,7 @@ OUT.write_bytes(b"".join([
     bytes(quantise(two.get(a, nothing)[1]) for a in range(V + 1)),
     big("I", starts), big("H", follow), bytes(chance),
     big("I", contexts), bytes(quantise(three[c][1]) for c in contexts), big("I", starts3), big("H", follow3), bytes(chance3),
+    big("I", [len(bonds)]), big("H", [partners[w] for w in range(V)]),
+    big("H", [key & 65535 for key, _ in bonds]), bytes(min(255, round(likelier * TOGETHER_SCALE)) for _, likelier in bonds),
 ]))
 print(len(follow), "pairs,", len(contexts), "contexts,", len(follow3), "triples,", OUT.stat().st_size // 1024, "KB")

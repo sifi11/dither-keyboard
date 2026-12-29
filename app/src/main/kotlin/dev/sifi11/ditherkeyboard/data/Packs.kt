@@ -77,7 +77,7 @@ class Packs(private val dir: File, val catalog: Map<Language, Offer>) {
 
     companion object {
         /** The pre-release on GitHub that has the packs. */
-        const val RELEASE = "languages-1"
+        const val RELEASE = "languages-2"
         private const val SUFFIX = ".ditherpack"
 
         fun url(language: Language) = "https://github.com/sifi11/dither-keyboard/releases/download/$RELEASE/${language.code}$SUFFIX"

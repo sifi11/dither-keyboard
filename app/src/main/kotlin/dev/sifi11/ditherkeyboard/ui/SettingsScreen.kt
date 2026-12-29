@@ -226,9 +226,9 @@ private fun LazyListScope.words(app: DitherKeyboardApp) {
     val taught = app.everyTaught()
     val learned = taught.sumOf { it.learned.size }
     val kept = taught.sumOf { it.words.keptCount }
-    if (learned > 0 || kept > 0 || s.recentEmoji.isNotEmpty()) item {
-        ListRow("Forget what it learned", supporting = "$learned words, $kept kept from correction, recent emoji", onClick = {
-            taught.forEach { it.words.clearLearned() }
+    if (learned > 0 || kept > 0 || app.swiping.known || s.recentEmoji.isNotEmpty()) item {
+        ListRow("Forget what it learned", supporting = "$learned words, $kept kept from correction, how you swipe, recent emoji", onClick = {
+            app.forgetLearned()
             s.recentEmoji = ""
         })
     }

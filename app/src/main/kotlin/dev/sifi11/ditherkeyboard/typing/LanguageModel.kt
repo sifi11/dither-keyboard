@@ -22,6 +22,10 @@ class LanguageModel(data: ByteBuffer) {
     private val starts3: IntArray
     private val follow3: ShortArray
     private val chance3: ByteArray
+    /** Which words come up in the same sentence: for each, where those after it in the list start. Empty in a model from before there were any. */
+    private val partners: IntArray
+    private val partner: ShortArray
+    private val bond: ByteArray
 
     init {
         require(data.int == MAGIC) { "Not a language model" }
@@ -42,6 +46,11 @@ class LanguageModel(data: ByteBuffer) {
         starts3 = ints(pairsOfWords + 1)
         follow3 = shorts(triples)
         chance3 = bytes(triples)
+        val together = if (data.hasRemaining()) data.int else 0
+        partners = IntArray(if (together > 0) size + 1 else 0)
+        if (together > 0) shorts(size).forEachIndexed { i, n -> partners[i + 1] = partners[i] + (n.toInt() and 0xffff) }
+        partner = shorts(together)
+        bond = bytes(together)
     }
 
     /** The word that stands for the start of a sentence. */
@@ -77,6 +86,15 @@ class LanguageModel(data: ByteBuffer) {
         if (second in 0..size) for (i in starts[second] until starts[second + 1]) each(follow[i].toInt() and 0xffff)
     }
 
+    /** How much likelier [a] makes [b] anywhere in the same sentence, as a natural logarithm. 0 if it says nothing. */
+    fun together(a: Int, b: Int): Float {
+        val low = minOf(a, b)
+        val high = maxOf(a, b)
+        if (partners.isEmpty() || low < 0 || high >= size || low == high) return 0f
+        val i = find(partner, partners[low], partners[low + 1], high)
+        return if (i < 0) 0f else (bond[i].toInt() and 255) / BOND
+    }
+
     private fun context(first: Int, second: Int): Int {
         if (first !in 0..size || second !in 0 until size) return -1
         val key = (first shl 16 or second) xor Int.MIN_VALUE
@@ -106,6 +124,7 @@ class LanguageModel(data: ByteBuffer) {
     companion object {
         const val UNKNOWN = -1
         private const val MAGIC = 0x444B4C31
+        private const val BOND = 28f
         /** What each stored byte stands for. */
         private val P = FloatArray(256) { exp(-it / 14f) }
 

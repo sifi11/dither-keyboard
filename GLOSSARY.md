@@ -33,3 +33,17 @@ A word picked up from the user's typing. It belongs to the language it was typed
 **Kept word**:
 A word the user put back after a correction, so it is left alone from then on. It belongs to the language it was typed in.
 _Avoid_: Ignored word
+
+### Swiping
+
+**Aim**:
+Where the user's finger really passes for each letter, as opposed to the middle of its key. It helps with every word, even one never swiped before.
+_Avoid_: Offset, calibration
+
+**Shape**:
+How the user draws one particular word. It belongs to that word, and is forgotten with it.
+_Avoid_: Gesture, template
+
+**Sentence so far**:
+The words before the cursor in the sentence being written. It has no words from earlier sentences, or from after the cursor.
+_Avoid_: Context, history
