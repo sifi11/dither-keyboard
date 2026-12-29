@@ -9,12 +9,19 @@ interface WordStore {
 /**
  * Everything the user has taught the keyboard about words: those they added by hand, those they put
  * back after a correction, and what [personal] learned from their typing. [onLearned] hears when the
- * last of these has changed and needs saving; the lists go to [store] at once.
+ * last of these has changed and needs saving; the lists go to [store] at once. How they swipe goes to
+ * [habits], which every language shares; the shapes of words are kept there under [language].
  *
  * However a word is written, with or without capitals and accents, it is the same word here.
  * Changed from the main thread, read from any.
  */
-class UserWords(private val store: WordStore = Unsaved(), val personal: Personal = Personal(), private val onLearned: () -> Unit = {}) {
+class UserWords(
+    private val store: WordStore = Unsaved(),
+    val personal: Personal = Personal(),
+    private val habits: Habits = Habits(),
+    private val language: String = "",
+    private val onLearned: () -> Unit = {},
+) {
     /** The lists as they are looked up, by folded form. Never changes: a change to either list makes a new one. */
     class Lists internal constructor(
         internal val savedAdded: String,
@@ -32,6 +39,9 @@ class UserWords(private val store: WordStore = Unsaved(), val personal: Personal
     @Volatile private var passing = emptySet<String>()
     /** The last word finished. It is learned once the next one is, in case it is deleted first. */
     private var finished: Pair<String, Context>? = null
+    /** The last swipe, until its word is finished, and then the one [finished] came from. */
+    private var swipe: Swipe? = null
+    private var swiped: Swipe? = null
 
     val lists: Lists
         get() {
@@ -73,9 +83,21 @@ class UserWords(private val store: WordStore = Unsaved(), val personal: Personal
         keep(word, remember)
     }
 
+    /** The user swiped a word, which is in progress now. */
+    fun swiped(swipe: Swipe) { this.swipe = swipe }
+
+    /** The swiped word was taken back, or is being typed on. */
+    fun unswiped() { swipe = null }
+
+    /** How the user swipes on [hold]. */
+    fun habits(hold: Hold) = habits.known(hold, language)
+
     /** The user finished [text], a word or two, after [context]. */
     fun finished(text: String, context: Context) {
         learnFinished()
+        // Anything else was typed after the swipe was taken back or added to.
+        swiped = swipe?.takeIf { text in it.guesses }?.copy(word = text)
+        swipe = null
         val words = text.split(' ')
         var before = context
         for (word in words.dropLast(1)) {
@@ -86,27 +108,39 @@ class UserWords(private val store: WordStore = Unsaved(), val personal: Personal
     }
 
     /** The last word finished is being deleted. */
-    fun erased() { finished = null }
+    fun erased() {
+        finished = null
+        swiped = null
+    }
+
+    /** The user put another word in place of [word], so if that was swiped, it was read wrong. */
+    fun replaced(word: String) { if (swiped?.word == word) swiped = null }
 
     /** The user is done with the field: the last word stays, and nothing is remembered from a private one. */
     fun settle() {
         learnFinished()
+        swipe = null
         passing = emptySet()
     }
 
     /** Forgets [word] wherever it is: added, put back or learned. */
     fun forget(word: String) {
         finished = null
+        swiped = null
+        swipe = null
         personal.forget(word)
+        habits.forget(language, word)
         onLearned()
         store.added = join(without(store.added, word))
         store.kept = join(without(store.kept, word))
         passing = passing - Dictionary.fold(word)
     }
 
-    /** Forgets everything but the words added by hand. */
+    /** Forgets everything but the words added by hand, and [habits], which aren't only this language's. */
     fun clearLearned() {
         finished = null
+        swiped = null
+        swipe = null
         personal.clear()
         onLearned()
         store.kept = ""
@@ -116,6 +150,8 @@ class UserWords(private val store: WordStore = Unsaved(), val personal: Personal
     private fun learnFinished() {
         finished?.let { (word, context) -> learn(word, context) }
         finished = null
+        swiped?.let { habits.learn(it, language) }
+        swiped = null
     }
 
     private fun learn(word: String, context: Context) {

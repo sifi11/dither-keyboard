@@ -64,7 +64,7 @@ class KeyboardTest {
         device.executeShellCommand("ime enable $ime")
         device.executeShellCommand("ime set $ime")
         set { settings.mode = "DARK"; settings.palette = "SLATE"; settings.terminalRow = TerminalRow.Auto.name; settings.numberRow = false; settings.commaByPeriod = false; settings.roundKeys = false; settings.dictation = false; settings.added = ""; settings.autocorrect = true; settings.predictions = true; settings.learns = true; settings.swipe = true; Language.entries.forEach { settings.turn(it, it == Language.English) }; settings.use(Language.English); settings.arrange(Language.Russian, Language.Russian.layouts.first())
-            DitherKeyboardApp.instance.run { everyTaught().forEach { it.words.clearLearned() }; packs.remove(Language.Russian) }
+            DitherKeyboardApp.instance.run { forgetLearned(); packs.remove(Language.Russian) }
         }
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         field().click()
@@ -101,6 +101,13 @@ class KeyboardTest {
         // With swiping off, sliding only moves to another key.
         set { settings.swipe = false }
         device.pressBack()
+        // "hello" was left alone, so once the keyboard goes away it has been learned from. It can be forgotten too.
+        val swiping = DitherKeyboardApp.instance.swiping
+        val end = System.currentTimeMillis() + WAIT
+        while (!swiping.known && System.currentTimeMillis() < end) Thread.sleep(50)
+        assertTrue("nothing was learned from swiping", swiping.known)
+        set { DitherKeyboardApp.instance.forgetLearned() }
+        assertTrue("it wasn't forgotten", !swiping.known)
         field().click()
         slide("w", "r")
         expect("The hello r")

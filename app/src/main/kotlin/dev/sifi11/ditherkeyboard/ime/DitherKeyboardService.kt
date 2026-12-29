@@ -1,6 +1,7 @@
 package dev.sifi11.ditherkeyboard.ime
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
@@ -29,11 +30,13 @@ import dev.sifi11.ditherkeyboard.keys.Page
 import dev.sifi11.ditherkeyboard.typing.Context
 import dev.sifi11.ditherkeyboard.typing.Dictionary
 import dev.sifi11.ditherkeyboard.typing.Editor
+import dev.sifi11.ditherkeyboard.typing.Hold
 import dev.sifi11.ditherkeyboard.typing.Point
 import dev.sifi11.ditherkeyboard.typing.Sentences
 import dev.sifi11.ditherkeyboard.typing.Slips
 import dev.sifi11.ditherkeyboard.typing.Suggester
 import dev.sifi11.ditherkeyboard.typing.Suggestion
+import dev.sifi11.ditherkeyboard.typing.Swipe
 import dev.sifi11.ditherkeyboard.typing.Swiper
 import dev.sifi11.ditherkeyboard.typing.Tap
 import dev.sifi11.ditherkeyboard.typing.Touched
@@ -222,7 +225,10 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
                 typist.space()
                 if (state.page != Page.Number) state.page = Page.Letters
             }
-            Action.Delete -> if (modified()) sendKey(KeyEvent.KEYCODE_DEL, meta()) else typist.backspace()
+            Action.Delete -> if (typist.swiped && !modified()) {
+                words.unswiped()
+                typist.backspace()
+            } else if (modified()) sendKey(KeyEvent.KEYCODE_DEL, meta()) else typist.backspace()
             Action.Enter -> enter()
             Action.Shift -> shift()
             Action.Ctrl -> state.ctrl = !state.ctrl
@@ -249,6 +255,8 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
 
     private fun type(text: String, tap: Tap?) {
         quiet()
+        // The word goes on past what was swiped.
+        if (text == "'" && typist.swiped) words.unswiped()
         if (modified()) sendModified(text) else typist.type(text, tap)
         manualShift = false
         if (state.shift == Shift.Once) state.shift = Shift.Off
@@ -264,7 +272,9 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         val from = suggester ?: return
         if (!typist.composes) return
         // The word in progress, if there is one, ends here and comes before the swiped one.
-        val found = from.swipe(path, Context.of(editor.textBefore(Context.WINDOW)))
+        val text = editor.textBefore(Context.SENTENCE_WINDOW)
+        val hold = Hold(settings.arrangement(state.language).name, resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+        val found = from.swipe(path, Context.of(text.takeLast(Context.WINDOW)), Context.sentence(text), hold)
         if (found.isEmpty()) return
         swiped = found.map(::shifted)
         // As one edit, so the field doesn't report a cursor from halfway through it.
@@ -272,6 +282,8 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
         connection?.beginBatchEdit()
         typist.swipe(swiped.first())
         connection?.endBatchEdit()
+        // Only now is the word before it finished.
+        from.swiper?.let { if (learning()) words.swiped(Swipe(path, swiped, hold, it)) }
         manualShift = false
         if (state.shift == Shift.Once) state.shift = Shift.Off
         refreshSuggestions()
@@ -315,6 +327,7 @@ class DitherKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRe
             // As one edit, so the field doesn't report a cursor from halfway through it.
             val connection = currentInputConnection
             connection?.beginBatchEdit()
+            words.replaced(word.word)
             typist.replace(word.before.length, word.after.length, text, space = editor.textAfter(word.after.length + 1).length == word.after.length)
             connection?.endBatchEdit()
             manualShift = false

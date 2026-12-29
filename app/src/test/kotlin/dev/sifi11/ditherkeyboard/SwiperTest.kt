@@ -6,11 +6,14 @@ import dev.sifi11.ditherkeyboard.keys.Layouts
 import dev.sifi11.ditherkeyboard.keys.Page
 import dev.sifi11.ditherkeyboard.typing.Context
 import dev.sifi11.ditherkeyboard.typing.Dictionary
+import dev.sifi11.ditherkeyboard.typing.Habits
+import dev.sifi11.ditherkeyboard.typing.Hold
 import dev.sifi11.ditherkeyboard.typing.LanguageModel
 import dev.sifi11.ditherkeyboard.typing.Personal
 import dev.sifi11.ditherkeyboard.typing.Point
 import dev.sifi11.ditherkeyboard.typing.Slips
 import dev.sifi11.ditherkeyboard.typing.Suggester
+import dev.sifi11.ditherkeyboard.typing.Swipe
 import dev.sifi11.ditherkeyboard.typing.Swiper
 import dev.sifi11.ditherkeyboard.typing.UserWords
 import java.io.File
@@ -28,9 +31,9 @@ class SwiperTest {
             .map { Geometry.point(keys, it.first, it.second)!! }
     }
 
-    private fun suggester(arrangement: Arrangement = Arrangement.QWERTY, personal: Personal = Personal()): Suggester {
+    private fun suggester(arrangement: Arrangement = Arrangement.QWERTY, personal: Personal = Personal(), habits: Habits = Habits()): Suggester {
         val centres = Geometry.centres(arrangement)
-        return Suggester(dictionary, Slips(centres), model, UserWords(personal = personal), swiper = Swiper(centres))
+        return Suggester(dictionary, Slips(centres), model, UserWords(personal = personal, habits = habits), swiper = Swiper(centres))
     }
 
     @Test fun readsWords() {
@@ -64,12 +67,54 @@ class SwiperTest {
         assertTrue("zorblat" in suggester(personal = personal).swipe(path("zorblat")))
     }
 
+    @Test fun theSentenceSettlesCloseCalls() {
+        val swiper = suggester()
+        // Halfway between "wine" and "wind", with the same words right before.
+        val between = path("wine").zip(path("wind")).map { (a, b) -> Point((a.x + b.x) / 2, (a.y + b.y) / 2) }
+        fun read(text: String) = swiper.swipe(between, Context("of", "the"), Context.sentence(text)).first()
+        assertEquals("wind", read("because of the "))
+        assertEquals("wine", read("They drank a bottle of the "))
+        // A clear swipe is what it is, whatever the sentence is about.
+        assertEquals("hello", swiper.swipe(path("hello"), Context("asked", "for"), Context.sentence("She was in trouble and asked for ")).first())
+    }
+
+    @Test fun followsTheUsersAim() {
+        val habits = Habits()
+        val swiper = suggester(habits = habits)
+        val words = listOf("have", "some", "time", "like", "your", "water", "should", "never")
+        // Half a key up and to the left, most of these are read as something else.
+        val before = words.count { swiper.swipe(path(it, off = -50f), hold = HOLD).firstOrNull() == it }
+        for (w in listOf("something", "people", "because", "world", "keyboard", "think", "problem", "friend", "just", "question")) {
+            repeat(3) { habits.learn(Swipe(path(w, off = -50f), listOf(w), HOLD, swiper.swiper!!, w), "en") }
+        }
+        val after = words.count { swiper.swipe(path(it, off = -50f), hold = HOLD).firstOrNull() == it }
+        assertTrue("$before, then $after of ${words.size}", after > before && after >= words.size - 1)
+        // Clean swipes are still read, and other ways of holding the phone are other habits.
+        for (w in words) assertEquals(w, swiper.swipe(path(w), hold = HOLD).first())
+        assertTrue(habits.known(Hold("QWERTY", wide = true), "en").aim.isEmpty())
+    }
+
+    @Test fun followsTheShapeAWordIsGiven() {
+        val habits = Habits()
+        val swiper = suggester(habits = habits)
+        // "the" by way of both ends of the bottom row, which is nothing like a line from T to H to E.
+        val round = path("tzmhe")
+        fun reads() = "the" in swiper.swipe(round, hold = HOLD)
+        assertTrue(!reads())
+        repeat(2) { habits.learn(Swipe(round, listOf("then", "the"), HOLD, swiper.swiper!!, "the"), "") }
+        assertTrue("two swipes are no habit", habits.known(HOLD, "").shapes.isEmpty())
+        habits.learn(Swipe(round, listOf("then", "the"), HOLD, swiper.swiper!!, "the"), "")
+        assertTrue(reads())
+        assertEquals("the", swiper.swipe(path("the"), hold = HOLD).first())
+    }
+
     @Test fun aTouchIsNotASwipe() {
         assertTrue(suggester().swipe(listOf(Point(1f, 1f))).isEmpty())
         assertTrue(suggester().swipe(listOf(Point(1f, 1f), Point(1.1f, 1f))).isEmpty())
     }
 
     private companion object {
+        val HOLD = Hold("QWERTY")
         val assets = File("src/main/assets")
         val dictionary = Dictionary.read(File(assets, "words_en.txt").bufferedReader())
         val model = LanguageModel.read(File(assets, "model_en.bin").inputStream())
