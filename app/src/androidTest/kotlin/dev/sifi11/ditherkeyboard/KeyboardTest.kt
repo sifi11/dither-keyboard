@@ -231,12 +231,12 @@ class KeyboardTest {
     @Test fun keysStayRoundUnderTheFinger() {
         // Just inside the corner of a key: bare at rest, and filled once the key squares off.
         val square = corner("Symbols", "square")
-        assertTrue("the key didn't square off", square.first != square.second)
+        assertTrue("the key didn't square off", square.first.corner != square.second.corner)
         set { settings.roundKeys = true }
         device.waitForIdle()
         // The first press turned the page, so the key in its place is a new one, with nothing left to dissolve.
-        val round = corner("Letters", "round")
-        assertEquals("the key changed shape", round.first, round.second)
+        val round = corner("Letters", "round", square.first)
+        assertEquals("the key changed shape", round.first.corner, round.second.corner)
     }
 
     @Test fun ctrlWorksInTheTerminalRow() {
@@ -498,20 +498,28 @@ class KeyboardTest {
         device.waitForIdle()
     }
 
+    /** The colours of a key's cap: just inside its [corner], and on its [face], clear of the letter. */
+    private data class Cap(val corner: Int, val face: Int)
+
     /**
-     * The colour just inside the corner of [desc]'s cap, at rest and with a finger on it. It has to be a wide key at the
-     * left edge: Compose reports narrow ones at the size of a touch target, not where they are drawn.
+     * How [desc]'s cap looks at rest and with a finger on it. It has to be a wide key at the left edge: Compose reports
+     * narrow ones at the size of a touch target, not where they are drawn. Screen readers hear about a key a moment
+     * before it is drawn, so pass how it should look at [rest], if known, to wait for that.
      */
-    private fun corner(desc: String, shot: String): Pair<Int, Int> {
+    private fun corner(desc: String, shot: String, rest: Cap? = null): Pair<Cap, Cap> {
         val key = key(desc).visibleBounds
         val dp = app.resources.displayMetrics.density
         fun colour(x: Float, y: Float) = pixels(Rect(x.toInt(), y.toInt(), x.toInt() + 1, y.toInt() + 1)).single()
-        // The cap starts 2.5 by 3.5 dp into the cell. This is outside its corner when round, inside when square.
-        fun corner() = colour(key.left + 4.5f * dp, key.top + 5.5f * dp)
-        // Clear of the letter, so it only changes when the key lights up.
-        fun face() = colour(key.exactCenterX(), key.top + 8f * dp)
-        val rest = corner()
-        val dark = face()
+        // The cap starts 2.5 by 3.5 dp into the cell. The first is outside its corner when round, inside when square;
+        // the second only changes when the key lights up.
+        fun cap() = Cap(colour(key.left + 4.5f * dp, key.top + 5.5f * dp), colour(key.exactCenterX(), key.top + 8f * dp))
+        val drawn = System.currentTimeMillis() + WAIT
+        var before = cap()
+        while (rest != null && before != rest) {
+            assertTrue("$desc was never drawn at rest", System.currentTimeMillis() < drawn)
+            Thread.sleep(50)
+            before = cap()
+        }
         val since = SystemClock.uptimeMillis()
         fun touch(action: Int) {
             val event = MotionEvent.obtain(since, SystemClock.uptimeMillis(), action, key.exactCenterX(), key.exactCenterY(), 0)
@@ -522,12 +530,12 @@ class KeyboardTest {
         touch(MotionEvent.ACTION_DOWN)
         try {
             val end = System.currentTimeMillis() + WAIT
-            while (face() == dark) {
+            while (cap().face == before.face) {
                 assertTrue("$desc never lit up", System.currentTimeMillis() < end)
                 Thread.sleep(50)
             }
             shot(shot)
-            return rest to corner()
+            return before to cap()
         } finally {
             touch(MotionEvent.ACTION_UP)
         }
