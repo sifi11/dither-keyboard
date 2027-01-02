@@ -1,5 +1,5 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Four rows of 8x8 Bayer cells falling off to the right, over a space bar. -->
-    <path android:fillColor="#E6EAF0" android:pathData="M30,30h6v6h-6zM36,30h6v6h-6zM42,30h6v6h-6zM48,30h6v6h-6zM54,30h6v6h-6zM66,30h6v6h-6zM30,36h6v6h-6zM36,36h6v6h-6zM48,36h6v6h-6zM60,36h6v6h-6zM30,42h6v6h-6zM36,42h6v6h-6zM42,42h6v6h-6zM48,42h6v6h-6zM54,42h6v6h-6zM66,42h6v6h-6zM30,48h6v6h-6zM36,48h6v6h-6zM48,48h6v6h-6z" />
-    <path android:fillColor="#A9C1D9" android:pathData="M36,66h36v12h-36z" />
+    <!-- A keyboard with its keys and space bar cut out, one color dithering into the other. -->
+    <path android:fillColor="#E6EAF0" android:pathData="M28,38h52v4h-52zM28,42h4v4h-4zM36,42h4v4h-4zM44,42h4v4h-4zM52,42h4v4h-4zM60,42h4v4h-4zM68,42h4v4h-4zM76,42h4v4h-4zM28,46h52v4h-52zM28,50h4v4h-4zM36,50h4v4h-4zM44,50h4v4h-4zM52,50h4v4h-4zM60,50h4v4h-4zM68,50h4v4h-4zM76,50h4v4h-4zM28,54h4v4h-4zM36,54h4v4h-4zM44,54h4v4h-4zM52,54h4v4h-4zM60,54h4v4h-4zM68,54h4v4h-4zM76,54h4v4h-4z" />
+    <path android:fillColor="#A9C1D9" android:pathData="M32,54h4v4h-4zM40,54h4v4h-4zM48,54h4v4h-4zM56,54h4v4h-4zM64,54h4v4h-4zM72,54h4v4h-4zM28,58h52v4h-52zM28,62h4v4h-4zM36,62h4v4h-4zM68,62h4v4h-4zM76,62h4v4h-4zM28,66h52v4h-52z" />
 </vector>
